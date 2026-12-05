@@ -130,6 +130,10 @@ public class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
+        // Personal fork: let the page be inspected over ADB (focus target, key
+        // latency) for remote-control checks on a real TV. The debugging socket
+        // is reachable only through adb, which the TV owner enables explicitly.
+        if (BuildConfig.FORK_BUILD) WebView.setWebContentsDebuggingEnabled(true);
         diagnosticDeviceJSON = DeviceDiagnostics.snapshot(this);
         webView.addJavascriptInterface(new Object() {
             @JavascriptInterface public String readDevice() {

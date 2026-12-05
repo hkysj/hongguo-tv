@@ -41,6 +41,9 @@ gh variable set HONGGUO_FORK_BUILD_ONLY --repo hkysj/hongguo-tv --body true
 2. **应用身份**（`android/app/build.gradle`，读环境变量 `HONGGUO_FORK_BUILD`）：
    应用 ID 加 `.fork` 后缀、应用名改为「红果短剧 · 定制版」、生成 `BuildConfig.FORK_BUILD`。
 3. **关闭 APK 自更新**（`AppUpdater.java`）：复用上游给调试版准备的「不更新」路径。
+4. **打开 WebView 调试通道**（`MainActivity.java`）：用来在真机上读页面焦点、测按键响应
+   耗时。该通道只能经 ADB 访问（电视上要自己开 ADB 调试才连得上），不新增暴露面；
+   只在 `FORK_BUILD` 下生效。
 
 注意：这是仓库级设置，**不在 git 里**。重建 fork 或换仓库后要重新设置；
 漏设的症状是构建成功但拿不到 artifact，或者在 Android 5 一步失败。
@@ -83,6 +86,7 @@ gh variable set HONGGUO_FORK_BUILD_ONLY --repo hkysj/hongguo-tv --body true
 - `.github/workflows/release.yml` —— 顶部注释 + `HONGGUO_FORK_BUILD_ONLY` 相关的小改动
 - `android/app/build.gradle` —— `forkBuild` 开关：应用 ID 后缀、应用名、`FORK_BUILD` 字段
 - `android/.../AppUpdater.java` —— `SELF_UPDATE_DISABLED` 常量（= DEBUG 或 FORK_BUILD）
+- `android/.../MainActivity.java` —— 一行 `if (BuildConfig.FORK_BUILD) WebView.setWebContentsDebuggingEnabled(true)`
 - `scripts/verify_apks.py` —— fork 构建按 fork 的 ID 和名字校验（校验本身不放松）
 - `docs/fork/` —— 新增目录，本手册等
 
@@ -120,6 +124,8 @@ git push --force-with-lease origin tv-ergonomics
 
 - `build.gradle`：上游每次发版会改顶部的版本号行，fork 的改动在别处，通常不冲突。
 - `AppUpdater.java`、`verify_apks.py`：把 `SELF_UPDATE_DISABLED` / `FORK_BUILD` 相关行贴回。
+- `MainActivity.java`：把 `setWebContentsDebuggingEnabled` 那四行贴回（紧跟
+  `settings.setAllowContentAccess(false)`）。
 - `release.yml`：顶部注释、「Verify release source line」的 `--branch`、job 级
   `HONGGUO_FORK_BUILD` 环境变量、两个上传步骤、其余 6 处 `if:` 守卫。
 - `tv-ergonomics` 的改动集中在 `core/cmd/hongguotv/ui/app.js` 的 `handleKey()`，
@@ -148,7 +154,15 @@ adb install -r -t out/hongguo-tv-fork-mpv-<version>.apk     # 与官方包并存
 adb uninstall rocks.aston.hongguotv.mpv.fork                # 不想要了就卸掉，官方包不受影响
 ```
 
-从 GitHub 下载 artifact 在这个网络上可能很慢（直连实测约 20 KB/s）。
+从 GitHub 下载 artifact 在这个网络上很慢（直连实测单连接 20–35 KB/s，整个 artifact 约
+79 MB）。产物服务器支持 HTTP Range，所以可以只取需要的成员并用多连接分段下载，实测
+能快到 4 倍左右（约 150 KB/s）：用 `docs/fork/tools/fetch_artifact.py`
+（`python -I docs/fork/tools/fetch_artifact.py hkysj/hongguo-tv <run-id> <artifact名> <输出目录> "hongguo-tv-fork-mpv-*.apk,SHA256SUMS.txt,apk-verification.json,BUILD-INFO.txt"`，
+每个成员下载后都会对照 zip 自带的 CRC）。
+拿回后务必对照 `SHA256SUMS.txt` 校验。
+
+真机上按键、截图走 `docs/fork/tools/tv_drive.py`（`key:DOWN@3 shot:名字 focus`
+这样的步骤串；`keys:<秒>` 会录下遥控器的原始按键码，只在愿意配合按键时使用）。
 
 ## 签名密钥
 
