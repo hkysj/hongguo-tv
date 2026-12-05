@@ -39,9 +39,9 @@ gh variable set HONGGUO_FORK_BUILD_ONLY --repo hkysj/hongguo-tv --body true
   以及**全部**发布步骤（发布步骤的条件里显式排除了 build-only 模式，所以即使误推
   tag 或误勾发布重试，按设计也不会发布——这一条同样未实测）。
 
-已实测（2026-12-05，提交 `8049ce3`，从 `main` 手动触发）：构建、签名校验、上传
-artifact 全部通过，Android 5 及之后的步骤均被跳过。从其他分支触发目前只验证到
-「Verify release source line」接受非 main 分支这一步。
+已实测（2026-12-05，提交 `8049ce3`）：分别从 `main` 和 `tv-ergonomics` 手动触发，
+两次都是构建、签名校验、上传 artifact 全部通过，Android 5 及之后的步骤均被跳过，
+每次约 5 分钟。
 
 注意：这是仓库级设置，**不在 git 里**。重建 fork 或换仓库后要重新设置；
 漏设的症状是构建成功但拿不到 artifact，或者在 Android 5 一步失败。
