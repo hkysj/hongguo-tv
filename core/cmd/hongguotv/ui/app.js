@@ -2811,7 +2811,7 @@
     clearTimeout(controlsTimer);
     var video = document.getElementById('hero-video');
     if (!isPlaybackPage() || (typeof playbackCommandMenuOpen !== 'undefined' && playbackCommandMenuOpen) || shell.classList.contains('is-controls-hidden') || video.paused || video.ended || detailModalOpen || (typeof actorWorksOpen !== 'undefined' && actorWorksOpen) || confirmOpen || playerOptionsOpen || discussionOpen || ['sidebar', 'channels'].indexOf(zoneOf(document.activeElement)) >= 0) return;
-    controlsTimer = setTimeout(function () { hideControls(); }, 4000);
+    controlsTimer = setTimeout(function () { hideControls(); }, (typeof window !== 'undefined' && window.HongguoForkControlsIdleMs) || 4000);
   }
   function revealControls() {
     controlsManuallyHidden = false;
@@ -3715,7 +3715,19 @@
     pendingAccountHomeProgram = null;
     startPlayer({ series_id: program.series_id, title: program.title, intro: '', cover: '' }, null, { cardLaunch: !!program.cardLaunch });
   }
-  window.HongguoTV = { prepareExit: function () { pauseForBackground(); return libraryQueue.catch(function () {}); }, remoteKey: remoteKey, requestBack: handleBack, mediaCommand: handleMediaCommand, togglePlaybackCommandMenu: togglePlaybackCommandMenu, pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, desktopFullscreenChanged: desktopFullscreenChanged, canShowAppUpdate: canShowAppUpdate, finishAccountEditing: function () {}, finishSearchEditing: function () { var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement; if (current === searchInput) goFocus(searchSuggestionOpen ? firstVisible('.search-suggestion') || firstSearchAction() || firstSearchFilter() : firstSearchAction() || firstSearchFilter()); }, openHomeProgram: openHomeProgram };
+  window.HongguoTV = { prepareExit: function () { pauseForBackground(); return libraryQueue.catch(function () {}); }, remoteKey: remoteKey, requestBack: handleBack, mediaCommand: handleMediaCommand, togglePlaybackCommandMenu: togglePlaybackCommandMenu, pauseForBackground: pauseForBackground, resumeFromBackground: resumeFromBackground, desktopFullscreenChanged: desktopFullscreenChanged, canShowAppUpdate: canShowAppUpdate, finishAccountEditing: function () {}, finishSearchEditing: function () { var current = typeof androidShell !== 'undefined' && androidShell ? remoteFocusTarget() || document.activeElement : document.activeElement; if (current === searchInput) goFocus(searchSuggestionOpen ? firstVisible('.search-suggestion') || firstSearchAction() || firstSearchFilter() : firstSearchAction() || firstSearchFilter()); }, openHomeProgram: openHomeProgram,
+    // Personal fork (ui/fork-tv.js) reads these; nothing else uses the export.
+    fork: {
+      goFocus: goFocus,
+      revealControls: revealControls,
+      state: function () {
+        return {
+          mode: pageMode(),
+          playbackPage: isPlaybackPage(),
+          modal: !!(detailModalOpen || playerOptionsOpen || confirmOpen || discussionOpen || coreConnectionModalOpen || scanModalOpen() || accountCountryModalOpen || supportModalOpen || rankFilterOpen || detailCastOpen || playbackCommandMenuOpen || actorWorksOpen || accountKeypadOpen() || (endRecommendations && endRecommendations.isOpen()))
+        };
+      }
+    } };
 
   function miniPlayerState() {
     var video = document.getElementById('hero-video');
