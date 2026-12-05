@@ -127,11 +127,13 @@ git push --force-with-lease origin tv-ergonomics
 原则都一样：**采用上游的新内容，再把 fork 的开关相关几行原样加回去。**
 
 - `build.gradle`：上游每次发版会改顶部的版本号行，fork 的改动在别处，通常不冲突。
-- `app.js` 只有两处小改（都在 `tv-ergonomics` 上，见下文）：`scheduleControlsHide()` 里的
-  延迟改成 `(typeof window !== 'undefined' && window.HongguoForkControlsIdleMs) || 4000`，
-  以及 `window.HongguoTV = {...}` 那一行的末尾多导出一个 `fork: { goFocus, revealControls,
-  state }`。上游测试会断言默认延迟仍是 4000（`tests/recommendation-focus.test.cjs`，沙箱里
-  没有 `window`），所以那个 `typeof` 保护不能省。
+- `app.js` 只有三处小改（都在 `tv-ergonomics` 上，见下文）：`scheduleControlsHide()` 里的
+  延迟改成 `(typeof window !== 'undefined' && window.HongguoForkControlsIdleMs) || 4000`；
+  `window.HongguoTV = {...}` 的末尾多导出一个 `fork: { goFocus, revealControls, hideControls,
+  state }`（`state()` 报告当前页面、是否播放页、是否全屏、控制栏是否收起、有没有面板开着）；
+  以及 `switchPlayerEpisode()` 里 `playFeedItem(...)` 之前的一行：页面上定义了
+  `window.HongguoForkEpisodeSwitch` 就把目标集数通报给它。上游测试会断言默认延迟仍是 4000
+  （`tests/recommendation-focus.test.cjs`，沙箱里没有 `window`），所以那个 `typeof` 保护不能省。
 - `AppUpdater.java`、`verify_apks.py`：把 `SELF_UPDATE_DISABLED` / `FORK_BUILD` 相关行贴回。
 - `MainActivity.java`：把 `setWebContentsDebuggingEnabled` 那四行贴回（紧跟
   `settings.setAllowContentAccess(false)`）。
@@ -139,10 +141,12 @@ git push --force-with-lease origin tv-ergonomics
   `HONGGUO_FORK_BUILD` 环境变量、两个上传步骤、其余 6 处 `if:` 守卫。
 - `tv-ergonomics` 的交互改动放在**独立文件** `core/cmd/hongguotv/ui/fork-tv.js`，在
   `index.html` 末尾 `app.js` 之后加一行 `<script src="/fork-tv.js"></script>` 引入
-  （`//go:embed ui` 会自动带上新文件）。这样上游天天改的 `app.js` 只有上面两处要贴回。
+  （`//go:embed ui` 会自动带上新文件）。这样上游天天改的 `app.js` 只有上面三处要贴回。
   挂接点都在 `fork-tv.js` 里：按键拦截用 `window` 上的**捕获阶段** `keydown` 监听（上游的
   `handleKey` 挂在 `document` 的捕获阶段，晚于它执行）；安卓上的上/下键不产生 DOM 按键事件，
-  而是经 `window.HongguoTV.remoteKey()` 桥进入页面，所以同时包装了这个函数。
+  而是经 `window.HongguoTV.remoteKey()` 桥进入页面，所以同时包装了这个函数；返回键是安卓壳
+  直接调用 `window.HongguoTV.requestBack()`，所以也包装了它。榜单雷达行的「落到表头下面」
+  挂在同一个 `focusin` 监听里，延后一拍执行（等上游自己的滚动做完）。
 - `tests/fork-tv.test.cjs` 是 `fork-tv.js` 的测试，随上游的 `node --test tests/*.test.cjs`
   一起跑：既测按键规则，也核对它用到的选择器还在 `index.html` / `app.js` 里。rebase 后
   这份测试变红，多半是上游改了按钮名字或结构——先弄清上游的新结构再改 `fork-tv.js`，
@@ -194,6 +198,21 @@ adb uninstall rocks.aston.hongguotv.mpv.fork                # 不想要了就卸
 **遥控器有人在用时不要注入按键。** 12-05 晚走查播放页时对方正拿着遥控器，系统日志里
 两分钟内有 57 次真实按键，注入的键和真实的键混在一起，那一段的结论全部作废。
 
+**推送之前，本机先跑一遍 JS 测试**（这台电脑没有 Node）：云端在构建前会用 Node 跑
+`tests/*.test.cjs`，任何一条不过整个构建就停了，一次来回约 5 分钟。
+
+```sh
+python -I docs/fork/tools/run_js_tests.py . fork-tv.test.cjs
+```
+
+它用无头 Edge 加四个模块的替身跑单个测试文件，打印和 Node 一样的一行一个结果；只覆盖
+用到 `node:test` / `node:assert/strict` / `node:fs` / `node:vm` 的测试（fork 自己的那个）。
+本机预览界面同样走无头 Edge：起一个本地 HTTP 服务来提供 `core/cmd/hongguotv/ui/`
+（页面里的资源都是绝对路径，`file://` 打不开），用 `--screenshot` 截 960×540、
+`--dump-dom` 量元素位置。每次用一个新的浏览器配置目录，否则量到的是缓存里的旧 `app.js`。
+Edge 必须用 PowerShell 的 `Start-Process -Wait` 启动版本号目录里的 `msedge.exe`
+（直接从 Git Bash 或 Python 调用会立刻返回、什么都不写）。
+
 校验下载回来的包（不依赖 apksigner / aapt / keytool）：
 
 ```sh
@@ -221,8 +240,9 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
 
 ## 定制版改了什么（`tv-ergonomics`）
 
-全部在 `core/cmd/hongguotv/ui/fork-tv.js` 里，外加 `app.js` 的两处小改。第一批对应
-2026-12-05 真机走查看出来的问题，以及当天提出的两项要求（侧边栏收窄、去掉打赏和应用）：
+全部在 `core/cmd/hongguotv/ui/fork-tv.js` 里，外加 `app.js` 的三处小改（控制栏空闲时间那一行、
+给 fork 用的导出、切集函数里的一行通报）。第 1–5 项对应 2026-12-05 真机走查看出来的问题和当天
+提出的两项要求；第 6–8 项对应 2026-12-06 使用中提出的三条：
 
 | # | 走查时看到的 | 改法 |
 | --- | --- | --- |
@@ -231,6 +251,9 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
 | 3 | 找剧页一进去焦点就落在搜索框，电视键盘立刻弹出并把下键吃掉；海报区被“猜你想搜 / 热门搜索”挤到首屏之外 | 从侧边栏进找剧页时焦点改落到第一张海报，键盘不弹（列表还在加载就等第一张海报出现）。“猜你想搜 / 热门搜索”一栏隐藏，筛选行和海报上到首屏。想用搜索框：从海报或筛选行一路往上走，这是有意进去的，不会被拉走；中途按了任何方向键也会取消跳转 |
 | 4 | 侧边栏 200px，占了两成屏幕 | 默认模式改成 108px 的纯文字栏（图标隐藏，只留文字），主内容区随之变宽。「继续观看」只留海报，标题在聚焦时以气泡显示（借用上游的气泡逻辑）。「设置 → 侧边栏显示」里的“仅图标”仍是上游的 104px 图标栏，不受影响 |
 | 5 | 不要「打赏」「应用」 | 侧边栏这两项，以及播放诊断面板里的打赏入口，都 `display: none`。元素还留在页面里，上游代码不会因为找不到它们而出错；它们也拿不到焦点，所以没有别的路能进到那两页 |
+| 6 | 榜单雷达（排行榜 › 榜单雷达）的表在电视上放不下：「评分」「在榜」被切掉，遥控器怎么按都滚不动 | 原因有三：上游给这张表定了最小宽度 860px，屏幕不够宽时靠手指左右滑；表里按右没有任何功能、按左直接跳出表格，遥控器没办法横滑；电视的旧内核还给每一列多加了一份间距（compat.js 的外边距叠在网格间距上，13px 变成 26px）。改法：两张表（官方榜 9 列、飙升榜 8 列）的列宽按电视的 806px 重排，所有列一屏放得下、不再横向滚动；往下翻时表头固定在顶部，100 行的表翻到后面也知道哪列是哪列；被表头盖住的那一行会自动挪到表头下面（这个内核不支持 `scroll-margin`） |
+| 7 | 全屏播放时按返回直接退出全屏，哪怕控制条、菜单还开着 | 全屏下按返回：屏幕上有控制条就先收起控制条，屏幕干净了才退出全屏。打开的面板（选集、倍速、清晰度、评论……）仍由上游逐个关闭，顺序不变。返回键经 `HongguoTV.requestBack`（安卓壳）和 Escape / Backspace（键盘）两条路进来，两条都接了 |
+| 8 | 全屏下按上/下切集，不知道切到了第几集 | 上游只在加载框里写集数，下一集已预取时加载框是隐藏的。现在切集时屏幕上方显示「第N集 · 共N集」（借用上游自己的多语言文案），2.6 秒后淡出。上游自己的提示（如“已经是第一集”）从 12px 放大到 18px、不再半透明 |
 
 `fork-tv.js` 不含上游逻辑：`app.js` 没有导出 `window.HongguoTV.fork` 时它什么都不做
 （比如哪天只部署了上游页面）。样式全部挂在 `<html class="is-fork-tv">` 之下。
@@ -251,6 +274,18 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
 上游的 `CI` 与 `Android 5 compatibility` 是 `on: push`，每次推代码都会跑全平台
 矩阵。本 fork 已在 GitHub 设置里把这两个 workflow **手动禁用**（仓库文件未改，
 所以与上游无 diff），需要时可在 Actions 页面手动触发。
+
+## 仓库是公开的
+
+公开项目的 fork 只能是公开的，GitHub 不允许转私有（2026-12-06 核实）。所以：
+
+- 代码、构建记录、日志任何人不登录都能看；构建出的安装包（artifact）任何登录了
+  GitHub 的人都能下载，构建后保留 14 天自动删除。
+- **不要在这个仓库上发布 Release**——那是正式对外提供下载，与「只自己用」相反。
+  安装包走 artifact 就够了。
+- 2026-12-06 问过是否要改成私有副本（不再是 fork，作者更新照样同步）：决定**保持
+  公开**，安装包也照常留在 artifact 里不删。更新不是从 GitHub 装的，是电脑经网络直接
+  装到电视，定制版里的应用内更新本来就是关掉的，所以留不留 artifact 都不影响安装。
 
 ## 实测记录
 
@@ -283,9 +318,20 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
 - 走查播放页那一轮，对方正拿着遥控器在操作（系统日志两分钟内 57 次真实按键），注入的键
   和真实的键混在一起，那一轮里“右键从播放跳到点赞”等几条结论是错的，已用 100 ms 采样的
   时间线重测推翻。此后的规矩：遥控器有人在用就不注入按键。
-- **第一批交互定制（上表 1–5）**：代码已提交，20 条自动测试通过（本机用 Edge 的无头
-  模式跑的，云端构建会再用 Node 跑一遍）。**构建、校验、装机、真机复测尚未做**，做完把
-  结果补记在这里。
+- **第一批交互定制（上表 1–5）**，提交 `4d518f7`：云端构建第一次失败在 Gradle 那一行
+  （见下文已知坑），改成 `res.srcDirs("src/fork/res")` 后 run 47544686704 通过（约 4.5
+  分钟）。`verify_fork_apk.py` 17 项全部通过，SHA-256 `478cd846…`。2026-12-06 01:03（电视
+  时间）`adb install -r -t` 覆盖安装成功，桌面图标变蓝（在官方红色图标旁边）。只读核对：
+  `is-fork-tv` 生效、fork 导出在、空闲 10000 ms、侧边栏 108px、主内容区 852px、打赏/应用
+  隐藏、图标隐藏、「继续观看」只剩海报。按键规则（上表 1、3）当时遥控器有人在用，没有注入
+  按键，**还没在电视上实际走过**。
+- **第二批（上表 6–8）**，提交 `f1252c6` + `a0c40c3`，25 条测试。本机预览（无头 Edge，加上
+  电视才有的类名）量过：两张表 `clientWidth = scrollWidth`（不再超宽）、表头是
+  `position: sticky`、行落到表头下面；返回键经 `HongguoTV.requestBack()` 走真实 app 代码：
+  控制栏开着时返回 → 只收起控制栏、仍在全屏，屏幕干净时返回 → 退出全屏、焦点回侧边栏。
+  云端三次：run 47549942620 测试沙箱缺 `clearTimeout` 失败；run 47550438193 打包
+  OOM 失败；run 47551008953 通过。`verify_fork_apk.py` 全部通过，SHA-256 `30c871e2…`，
+  49,040,589 字节。**装机和真机走查还没做**（下载好时电视上正在播放）。
 
 ## GitHub Actions 的已知坑（都踩过）
 
@@ -306,4 +352,20 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
   要写 Secrets 只能用 PAT 或本地 `gh secret set`。
 - **自定义环境变量和 workflow 输入会原样打印进步骤日志**（只有 Secrets 自动掩码
   为 `***`）。公开仓库里绝不要把密码通过 `inputs` 或普通 `env` 传入；万一泄露了，
-  作废并更换该值，然后删除对应的 run。
+  作废并更换该值，然后删除对应的 run。（查过一次 run 47544686704 的日志：6652 行里
+  66 处是密钥相关的行，全部是 `***`，没有明文。）
+- **AGP 8.13.2 里，一个 source set 的 `res.srcDirs` 是只读视图。** 在 `build.gradle`
+  里写 `res.srcDirs.add(...)` 不会报在那一行，而是评估脚本时抛
+  `java.lang.UnsupportedOperationException`，整个 job 失败（run 47543471139）。往里加
+  目录用 `res.srcDirs("目录")`（追加），`setSrcDirs(...)` 是替换。没有本地 Gradle
+  可以试的时候，可以从 `dl.google.com/android/maven2` 下载 `gradle-api-<版本>.jar`
+  用 Python 读类文件来核对接口。
+- **本机跑 JS 测试用的替身必须像 Node 的 `vm` 一样隔离全局变量。** 第一版本机替身
+  让被测脚本看得到浏览器自己的全局函数，于是测试沙箱里漏掉的 `clearTimeout` 在本机
+  通过、在云端（真 Node）失败，白费一次构建（run 47549942620）。现在的
+  `docs/fork/tools/run_js_tests.py` 把未知名字当 `undefined`，并用「去掉沙箱里的某个
+  全局函数 → 对应测试必须失败」验证过它确实拦得住。
+- **云端打包会偶发 `OutOfMemoryError: Java heap space`**（`packageMpvRelease`，run
+  47550438193）：同一个提交、同一个步骤上一次是好的，纯粹是那台构建机当时的内存状况。
+  表现是 Go 和 JavaScript 测试都通过、约 4 分半后在「Build release APK」失败。直接重新
+  触发一次即可，不要去改构建脚本。
