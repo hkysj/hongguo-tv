@@ -1,0 +1,49 @@
+# One-shot: generate a release keystore on a runner (which has keytool) and
+# expose it as ONE password-encrypted backup archive. This workflow never
+# touches repository Secrets: GITHUB_TOKEN cannot write them. Download the
+# archive, keep it safe, then push the key into Secrets from a trusted machine:
+#
+#   gh secret set ANDROID_KEYSTORE_BASE64   --repo <owner/repo> < <(base64 -w0 hongguo-release.keystore)
+#   gh secret set ANDROID_KEYSTORE_PASSWORD --repo <owner/repo> --body "$ANDROID_KEYSTORE_PASSWORD"
+#   gh secret set ANDROID_KEY_ALIAS         --repo <owner/repo> --body hongguo-release
+#   gh secret set ANDROID_KEY_PASSWORD      --repo <owner/repo> --body "$ANDROID_KEY_PASSWORD"
+#
+# After the Secrets are in place, delete this run and its artifact.
+name: Signing bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate keystore and build encrypted backup
+        env:
+          PASSPHRASE: ${{ secrets.SIGNING_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          test -n "$PASSPHRASE" || { echo "SIGNING_BACKUP_PASSPHRASE secret is missing." >&2; exit 1; }
+          store_pw="$(openssl rand -base64 48 | tr -d '/+=' | cut -c1-40)"
+          work="$RUNNER_TEMP/signing"
+          mkdir -p "$work/backup"
+          keytool -genkeypair -noprompt \
+            -keystore "$work/backup/hongguo-release.keystore" \
+            -storepass "$store_pw" -keypass "$store_pw" \
+            -alias hongguo-release -keyalg RSA -keysize 4096 -validity 10950 \
+            -storetype PKCS12 \
+            -dname "CN=hkysj, OU=Personal, O=hkysj, L=NA, ST=NA, C=CN"
+          printf 'ANDROID_KEYSTORE_ALIAS=hongguo-release\nANDROID_KEYSTORE_PASSWORD=%s\nANDROID_KEY_PASSWORD=%s\n' "$store_pw" "$store_pw" > "$work/backup/signing.env"
+          (cd "$work" && zip -q -P "$PASSPHRASE" -r "$RUNNER_TEMP/hongguo-signing-key-backup.zip" backup)
+          rm -rf "$work"
+          echo "Keystore generated; encrypted backup prepared."
+
+      - name: Upload encrypted backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: hongguo-signing-key-backup
+          path: ${{ runner.temp }}/hongguo-signing-key-backup.zip
+          retention-days: 3
+          if-no-files-found: error
