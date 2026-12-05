@@ -42,7 +42,7 @@ LINUX_KEYS = {28: "ENTER/OK", 103: "UP", 108: "DOWN", 105: "LEFT", 106: "RIGHT",
 
 def main():
     argv = sys.argv[1:]
-    opts = {"--out": None, "--serial": "192.168.31.123:5555", "--gap": "0.4"}
+    opts = {"--out": None, "--serial": "192.168.31.123:5555", "--gap": "0.4", "--scale": "1"}
     steps = []
     i = 0
     while i < len(argv):
@@ -57,6 +57,7 @@ def main():
     out = Path(opts["--out"])
     out.mkdir(parents=True, exist_ok=True)
     gap = float(opts["--gap"])
+    scale = float(opts["--scale"])
     serial = opts["--serial"]
 
     def adb(*args, timeout=60):
@@ -93,7 +94,20 @@ def main():
             start = r.stdout.find(b"\x89PNG\r\n\x1a\n")
             if start >= 0 and r.stdout.rstrip().endswith(b"IEND\xaeB`\x82"):
                 target.write_bytes(r.stdout[start:])
-                print(f"  shot -> {target} ({(len(r.stdout) - start) // 1024} KB)")
+                if scale != 1:
+                    # Downscale through .NET so the picture stays cheap to review.
+                    import struct
+                    width, height = struct.unpack(">II", r.stdout[start + 16:start + 24])
+                    jpg = target.with_suffix(".jpg")
+                    shrunk = subprocess.run(
+                        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                         str(Path(__file__).with_name("shrink.ps1")), "-Src", str(target), "-Dst", str(jpg),
+                         "-W", str(round(width * scale)), "-H", str(round(height * scale))],
+                        capture_output=True, timeout=90)
+                    if shrunk.returncode == 0 and jpg.exists():
+                        target.unlink()
+                        target = jpg
+                print(f"  shot -> {target} ({target.stat().st_size // 1024} KB)")
             else:
                 print(f"  shot {arg} FAILED: {r.stdout[:80]!r} {r.stderr[:120]!r}")
         elif kind == "tap":
@@ -134,4 +148,7 @@ def main():
             print(f"  {step}  ({time.time() - t0:.1f}s)")
 
 
-main()
+
+
+if __name__ == "__main__":
+    main()

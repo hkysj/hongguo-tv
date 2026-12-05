@@ -246,6 +246,22 @@ def fmt(value):
     return json.dumps(value, indent=1, ensure_ascii=False)
 
 
+def state_line(s):
+    """One readable line: where the page is and what has focus."""
+    a, video, parts = s.get("active") or {}, s.get("video") or {}, [
+        f"mode={s.get('mode')}", f"cinema={s.get('cinema')}", f"controlsHidden={s.get('controlsHidden')}",
+        f"pages={s.get('visiblePages')}", f"marked={s.get('marked')}"]
+    if a:
+        parts.append("active=" + "#".join(x for x in (a.get("tag"), a.get("id")) if x)
+                     + (("." + a["cls"]) if a.get("cls") else "")
+                     + "".join(f" [{k}={a[k]}]" for k in ("action", "focus", "text") if a.get(k))
+                     + f" box={a.get('box')} shown={a.get('shown')}")
+    if video:
+        parts.append(f"video=src:{video.get('src')} paused:{video.get('paused')} "
+                     f"t={video.get('t')}/{video.get('d')} ready={video.get('ready')}")
+    return " | ".join(str(p) for p in parts)
+
+
 def main():
     argv = sys.argv[1:]
     pkg, port, base_url = "rocks.aston.hongguotv.mpv.fork", 0, None
@@ -318,7 +334,8 @@ def main():
     page = Page(pkg, port, base_url)
     try:
         if command == "state":
-            print(fmt(page.evaluate(STATE_JS)))
+            value = page.evaluate(STATE_JS)
+            print(state_line(value) if "--line" in args else fmt(value))
         elif command == "eval":
             print(fmt(page.evaluate(args[0])))
         elif command == "shot":
@@ -332,4 +349,5 @@ def main():
         page.close()
 
 
-main()
+if __name__ == "__main__":
+    main()
