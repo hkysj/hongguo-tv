@@ -214,8 +214,13 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
   `armeabi-v7a`；SHA-256 `9ed16565…` 与 `SHA256SUMS.txt` 一致；v1（`META-INF/CERT.RSA`）
   和 v2（APK Signing Block）两处签名的证书指纹都是 `790fe187…`（本 fork 密钥），不含上游
   作者的证书；包大小、版本号与云端记录一致。
-- **尚未实测**：定制包还没装到电视上。所以「与官方包并存安装」「应用内不再提示更新」
-  「登录后云端数据回来」「调试通道可用」目前只在代码和云端校验层面成立，装机后把结果补记在这里。
+- 2026-12-05 22:58（电视时间），`e16d5ec` 的 MPV 包已用 `adb install -r -t` 装到电视（11 秒，
+  `Success`）：`pm list packages` 同时列出 `rocks.aston.hongguotv.mpv`（官方，仍在前台播放，
+  进程号未变）和 `rocks.aston.hongguotv.mpv.fork`（versionName 0.2.188，versionCode 138，
+  `primaryCpuAbi=armeabi-v7a`）。**与官方包并存安装成立**，安装不改变前台、不启动应用。
+- **尚未实测**：定制包还没有在电视上启动过（当晚电视一直在使用）。所以「应用内不再提示
+  更新」「登录后云端数据回来」「调试通道可用」「两个包同时运行」目前只在代码和校验层面
+  成立；遥控器走查也还没做。做完后把结果补记在这里。
 
 ## GitHub Actions 的已知坑（都踩过）
 
