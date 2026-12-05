@@ -21,7 +21,8 @@
    个人定制分支因此无法构建。
 
 三者都由仓库变量 **`HONGGUO_FORK_BUILD_ONLY`** 这一个开关处理，改动全部在
-`release.yml` 内。没有这个变量时，工作流的行为与上游逐字节一致。
+`release.yml` 内。没有这个变量时，按设计工作流应与上游行为一致（这一点是按代码
+推断的，**没有实跑验证过**；真要恢复上游行为时，先跑一次再下结论）。
 
 ## 开关：`HONGGUO_FORK_BUILD_ONLY`
 
@@ -35,7 +36,12 @@ gh variable set HONGGUO_FORK_BUILD_ONLY --repo hkysj/hongguo-tv --body true
 - 签名校验通过后，把标准版和 MPV 版 APK、签名校验结果、`BUILD-INFO.txt`、
   `SHA256SUMS.txt` 打包成 artifact `fork-apk-v<版本>-<短 SHA>`，保留 14 天；
 - 跳过只为发布而存在的部分：Android 5 兼容线、release bundle 的准备与校验、
-  以及**全部**发布步骤（即使误推了 tag 或误勾了发布重试也不会发布）。
+  以及**全部**发布步骤（发布步骤的条件里显式排除了 build-only 模式，所以即使误推
+  tag 或误勾发布重试，按设计也不会发布——这一条同样未实测）。
+
+已实测（2026-12-05，提交 `8049ce3`，从 `main` 手动触发）：构建、签名校验、上传
+artifact 全部通过，Android 5 及之后的步骤均被跳过。从其他分支触发目前只验证到
+「Verify release source line」接受非 main 分支这一步。
 
 注意：这是仓库级设置，**不在 git 里**。重建 fork 或换仓库后要重新设置；
 漏设的症状是构建成功但拿不到 artifact，或者在 Android 5 一步失败。
