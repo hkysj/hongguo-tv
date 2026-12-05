@@ -62,6 +62,14 @@ android {
         }
     }
 
+    if (forkBuild) {
+        // Personal fork: launcher icon and TV banner in blue, so both apps can be told
+        // apart in the TV's app list. A flavour's resources rank above main's, so they
+        // replace the red ones without editing anything upstream owns.
+        sourceSets.standard.res.srcDirs.add("src/fork/res")
+        sourceSets.mpv.res.srcDirs.add("src/fork/res")
+    }
+
     buildFeatures { buildConfig true }
 
     signingConfigs {

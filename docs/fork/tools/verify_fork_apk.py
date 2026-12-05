@@ -10,6 +10,7 @@ Checks, all parsed straight from the file:
   - package name and provider authorities as EXACT entries of the binary
     manifest's string pool (a substring test cannot tell ...mpv from ...mpv.fork)
   - application label present in resources.arsc (UTF-16 and UTF-8 pools)
+  - launcher icon and TV banner carry the fork's blue, not upstream's red
   - native ABIs
   - SHA-256 against the bundle's SHA256SUMS.txt
   - signer certificate SHA-256 from BOTH the v1 (JAR, PKCS#7) signature and the
@@ -29,6 +30,8 @@ from pathlib import Path
 
 FORK_SIGNER = "790fe18759965aa3495a3074865a1905bb66ebfa75eb8926de05e685210d9ce2"
 UPSTREAM_AUTHOR_SIGNER = "117dc57341c638a6f416ef256e0d9893bcdf7961acfc4c1b270b79bea8b6785f"
+# android/app/src/fork/res replaces upstream's red (#DB411E) with this blue (#2563EB).
+FORK_COLOR, UPSTREAM_COLOR = 0xFF2563EB, 0xFFDB411E
 
 argv = sys.argv[1:]
 opts = {"--package": "rocks.aston.hongguotv.mpv.fork", "--label": "红果短剧 · 定制版", "--abi": "armeabi-v7a"}
@@ -61,6 +64,11 @@ with zipfile.ZipFile(apk) as z:
     arsc = z.read("resources.arsc")
     v1_sig_files = sorted(n for n in names if re.fullmatch(r"META-INF/[^/]+\.(RSA|DSA|EC)", n))
     v1_blobs = [z.read(n) for n in v1_sig_files]
+    # Resource file names are obfuscated in a built APK (res/BJ.xml), so the launcher
+    # art is recognised by content: the icons by the start of their path data, the
+    # banner by its size.
+    xml_blobs = [z.read(n) for n in names if n.startswith("res/") and n.endswith(".xml")]
+    png_blobs = [z.read(n) for n in names if n.endswith(".png")]
 report["size_bytes"] = len(data)
 
 # ---------- binary manifest string pool ----------
@@ -105,6 +113,49 @@ report["version_names"] = sorted({s for s in strings if re.fullmatch(r"\d+\.\d+\
 # ---------- label in resources.arsc ----------
 label = opts["--label"]
 check("label_in_resources", label.encode("utf-16le") in arsc or label.encode("utf-8") in arsc, label)
+
+# ---------- launcher art ----------
+blue, red = struct.pack("<I", FORK_COLOR), struct.pack("<I", UPSTREAM_COLOR)
+# Each icon by the start of its path data. The splash mark repeats the round icon's
+# path, so that one is told apart by the spinner arc it must not contain.
+ICONS = {
+    "ic_launcher": ("M24,0 H76 A24,24 0,0 1,100,24", None),
+    "ic_launcher_round": ("M0,50 A50,50 0,1 0,100,50", "M36,5 A31,31"),
+    "startup_mark": ("M36,5 A31,31", None),
+}
+
+
+def carries(blob, path_start):
+    return any(path_start.encode(encoding) in blob for encoding in ("utf-8", "utf-16le"))
+
+
+icons = {}
+for name, (path_start, without) in ICONS.items():
+    # Compiled drawables store a literal colour as a typed int, little-endian.
+    blob = next((b for b in xml_blobs if carries(b, path_start) and not (without and carries(b, without))), None)
+    icons[name] = {"present": blob is not None, "blue": blob.count(blue) if blob else 0, "red": blob.count(red) if blob else 0}
+check("icon_is_fork_blue", all(i["present"] and i["blue"] >= 2 and i["red"] == 0 for i in icons.values()), icons)
+
+banner = {"present": False}
+try:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import png_pixels  # same directory; -I keeps it off the import path by default
+    for blob in png_blobs:
+        if blob[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or struct.unpack(">II", blob[16:24]) != (320, 180):
+            continue
+        counts = {}
+        for row in png_pixels.read(blob):
+            for r, g, b, _a in row:
+                counts[(r << 16) | (g << 8) | b] = counts.get((r << 16) | (g << 8) | b, 0) + 1
+        dominant = max(counts, key=counts.get) if counts else None
+        if dominant not in (FORK_COLOR & 0xFFFFFF, UPSTREAM_COLOR & 0xFFFFFF):
+            continue
+        banner = {"present": True, "dominant": "%06X" % dominant,
+                  "blue_pixels": counts.get(FORK_COLOR & 0xFFFFFF, 0), "red_pixels": counts.get(UPSTREAM_COLOR & 0xFFFFFF, 0)}
+        break
+    check("banner_is_fork_blue", banner["present"] and banner["dominant"] == "%06X" % (FORK_COLOR & 0xFFFFFF) and not banner["red_pixels"], banner)
+except Exception as error:  # the PNG reader is small on purpose: report, do not crash the report
+    check("banner_is_fork_blue", False, {"error": f"{type(error).__name__}: {error}"})
 
 # ---------- ABIs ----------
 abis = sorted({n.split("/")[1] for n in names if n.startswith("lib/") and n.endswith(".so")})

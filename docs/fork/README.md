@@ -39,7 +39,9 @@ gh variable set HONGGUO_FORK_BUILD_ONLY --repo hkysj/hongguo-tv --body true
    artifact `fork-apk-v<版本>-<短 SHA>`（保留 14 天）；跳过只为发布而存在的部分——
    Android 5 兼容线、release bundle 的准备与校验、以及全部发布步骤。
 2. **应用身份**（`android/app/build.gradle`，读环境变量 `HONGGUO_FORK_BUILD`）：
-   应用 ID 加 `.fork` 后缀、应用名改为「红果短剧 · 定制版」、生成 `BuildConfig.FORK_BUILD`。
+   应用 ID 加 `.fork` 后缀、应用名改为「红果短剧 · 定制版」、生成 `BuildConfig.FORK_BUILD`；
+   并把 `android/app/src/fork/res/` 加进两个 flavor 的资源目录。那里的启动图标（2 个矢量图）、
+   启动图、电视横幅与上游同名，于是盖掉上游的红色版本——电视应用列表里一眼能和官方包分开。
 3. **关闭 APK 自更新**（`AppUpdater.java`）：复用上游给调试版准备的「不更新」路径。
 4. **打开 WebView 调试通道**（`MainActivity.java`）：用来在真机上读页面焦点、测按键响应
    耗时。该通道只能经 ADB 访问（电视上要自己开 ADB 调试才连得上），不新增暴露面；
@@ -84,7 +86,9 @@ gh variable set HONGGUO_FORK_BUILD_ONLY --repo hkysj/hongguo-tv --body true
 
 - `.github/workflows/signing-bootstrap.yml` —— 新增文件，一次性生成签名密钥
 - `.github/workflows/release.yml` —— 顶部注释 + `HONGGUO_FORK_BUILD_ONLY` 相关的小改动
-- `android/app/build.gradle` —— `forkBuild` 开关：应用 ID 后缀、应用名、`FORK_BUILD` 字段
+- `android/app/build.gradle` —— `forkBuild` 开关：应用 ID 后缀、应用名、`FORK_BUILD` 字段；
+  `if (forkBuild)` 里把 `src/fork/res` 加进两个 flavor 的资源目录
+- `android/app/src/fork/res/` —— 新增目录：蓝色的启动图标、启动图、电视横幅（见下文「换色」）
 - `android/.../AppUpdater.java` —— `SELF_UPDATE_DISABLED` 常量（= DEBUG 或 FORK_BUILD）
 - `android/.../MainActivity.java` —— 一行 `if (BuildConfig.FORK_BUILD) WebView.setWebContentsDebuggingEnabled(true)`
 - `scripts/verify_apks.py` —— fork 构建按 fork 的 ID 和名字校验（校验本身不放松）
@@ -123,19 +127,26 @@ git push --force-with-lease origin tv-ergonomics
 原则都一样：**采用上游的新内容，再把 fork 的开关相关几行原样加回去。**
 
 - `build.gradle`：上游每次发版会改顶部的版本号行，fork 的改动在别处，通常不冲突。
+- `app.js` 只有两处小改（都在 `tv-ergonomics` 上，见下文）：`scheduleControlsHide()` 里的
+  延迟改成 `(typeof window !== 'undefined' && window.HongguoForkControlsIdleMs) || 4000`，
+  以及 `window.HongguoTV = {...}` 那一行的末尾多导出一个 `fork: { goFocus, revealControls,
+  state }`。上游测试会断言默认延迟仍是 4000（`tests/recommendation-focus.test.cjs`，沙箱里
+  没有 `window`），所以那个 `typeof` 保护不能省。
 - `AppUpdater.java`、`verify_apks.py`：把 `SELF_UPDATE_DISABLED` / `FORK_BUILD` 相关行贴回。
 - `MainActivity.java`：把 `setWebContentsDebuggingEnabled` 那四行贴回（紧跟
   `settings.setAllowContentAccess(false)`）。
 - `release.yml`：顶部注释、「Verify release source line」的 `--branch`、job 级
   `HONGGUO_FORK_BUILD` 环境变量、两个上传步骤、其余 6 处 `if:` 守卫。
 - `tv-ergonomics` 的交互改动放在**独立文件** `core/cmd/hongguotv/ui/fork-tv.js`，在
-  `index.html` 末尾 `app.js` 之后加一行 `<script src="/fork-tv.js">` 引入（`//go:embed ui`
-  会自动带上新文件）。这样上游天天改的 `app.js` 基本不用动，rebase 时只有
-  `index.html` 末尾那一行需要贴回。挂接点有两个：按键拦截用 `window` 上的**捕获阶段**
-  `keydown` 监听（上游的 `handleKey` 挂在 `document` 的捕获阶段，晚于它执行）；安卓上的
-  上/下键不产生 DOM 按键事件，而是经 `window.HongguoTV.remoteKey()` 桥进入页面，所以要
-  同时包装这个函数。确实需要 `app.js` 的内部函数时，才在 `window.HongguoTV = {...}`
-  那一行导出——那是唯一需要改 `app.js` 的地方。
+  `index.html` 末尾 `app.js` 之后加一行 `<script src="/fork-tv.js"></script>` 引入
+  （`//go:embed ui` 会自动带上新文件）。这样上游天天改的 `app.js` 只有上面两处要贴回。
+  挂接点都在 `fork-tv.js` 里：按键拦截用 `window` 上的**捕获阶段** `keydown` 监听（上游的
+  `handleKey` 挂在 `document` 的捕获阶段，晚于它执行）；安卓上的上/下键不产生 DOM 按键事件，
+  而是经 `window.HongguoTV.remoteKey()` 桥进入页面，所以同时包装了这个函数。
+- `tests/fork-tv.test.cjs` 是 `fork-tv.js` 的测试，随上游的 `node --test tests/*.test.cjs`
+  一起跑：既测按键规则，也核对它用到的选择器还在 `index.html` / `app.js` 里。rebase 后
+  这份测试变红，多半是上游改了按钮名字或结构——先弄清上游的新结构再改 `fork-tv.js`，
+  不要只改测试里的选择器让它变绿。
 - 另外注意：安卓上内核每次重启都换端口，网页的 `localStorage` 不保证保留，定制版里
   新增的设置要经 `window.HongguoTVPreferences`（原生）保存，参照 `startup-page.js`。
 - rebase 完必须跑一次云端构建（它会执行 Go 测试、JS 测试、Android 单元测试和 lint），
@@ -173,6 +184,15 @@ adb uninstall rocks.aston.hongguotv.mpv.fork                # 不想要了就卸
 这样的步骤串；`keys:<秒>` 会录下遥控器的原始按键码，只在愿意配合按键时使用）。
 读页面状态、测按键耗时走 `docs/fork/tools/tv_probe.py`（`state` / `eval` / `shot` /
 `keytime`；经调试通道，需要应用在前台运行）。
+走查用 `docs/fork/tools/tv_walk.py`：一条命令发一串按键，每步留一张 960×540 的整屏截图
+并打印那一刻的页面状态（`python -I tv_walk.py --out <目录> "名字:OK,DOWN@2,+1" ...`）。
+它按这台电视的两个事实安排时序：控制栏会在最后一次按键后自动收起，所以相邻两步要控制在
+3.5 秒内，否则量到的是自动收起而不是想测的那个键；`screencap` 要阻塞约 3.5 秒但画面在
+调用一开始就取好了（这个 WebView 上页面自己的截图命令永远不回包），所以先发按键、再开
+截图线程、随后立刻读状态。
+
+**遥控器有人在用时不要注入按键。** 12-05 晚走查播放页时对方正拿着遥控器，系统日志里
+两分钟内有 57 次真实按键，注入的键和真实的键混在一起，那一段的结论全部作废。
 
 校验下载回来的包（不依赖 apksigner / aapt / keytool）：
 
@@ -182,8 +202,41 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
 
 它按**精确值**比对包名、authority、应用名、ABI、SHA-256，并从 v1（JAR）和 v2
 （APK Signing Block）两处签名里取出证书指纹，要求都等于本 fork 的密钥、且不含上游
-作者的证书。任何一项不符都会以非零退出。解析器已用电视上拉下来的官方包对照验证
+作者的证书；另外确认启动图标、启动图、电视横幅是 fork 的蓝色而不是上游的红色。任何一项
+不符都会以非零退出。解析器已用电视上拉下来的官方包对照验证
 （两处签名都读出上游脚本里写死的作者指纹）。
+
+## 换色
+
+上游的启动图标（`ic_launcher.xml`、`ic_launcher_round.xml`）、启动图（`startup_mark.xml`）
+和电视横幅（`drawable-xhdpi/tv_banner.png`）都是红色 `#DB411E`。fork 在
+`android/app/src/fork/res/` 里放了同名文件，把红换成蓝 `#2563EB`，形状和描边原样不动：
+
+- 三个矢量图直接改颜色值。
+- 横幅是位图，由 `python -I docs/fork/tools/recolor_banner.py <上游png> <目标png> "#DB411E" "#2563EB"`
+  生成：每个像素按「品牌色到白色的混合比例」读出来，再用新颜色按同样比例写回去，所以抗锯齿
+  边缘不变。上游换了横幅图就重新生成一次。
+- 构建出来的 APK 里资源文件名被打乱（图标可能叫 `res/BJ.xml`），所以 `verify_fork_apk.py`
+  按内容找它们：矢量图靠路径数据的开头，横幅靠 320×180 的尺寸；再数蓝色/红色出现的次数。
+
+## 定制版改了什么（`tv-ergonomics`）
+
+全部在 `core/cmd/hongguotv/ui/fork-tv.js` 里，外加 `app.js` 的两处小改。第一批对应
+2026-12-05 真机走查看出来的问题，以及当天提出的两项要求（侧边栏收窄、去掉打赏和应用）：
+
+| # | 走查时看到的 | 改法 |
+| --- | --- | --- |
+| 1 | 播放页右侧的 点赞 / 收藏 / 评论 用遥控器够不到：焦点进了底部控制栏就出不来，左右键落在视频上是快退 / 快进 | 焦点在控制栏右端三个键（弹幕、发弹幕、全屏）上按「上」、在最右一个键上按「右」、或全屏状态下在最左一个键（播放）上按「左」，焦点跳到 评论（那一列最下面一个）。之后上/下在这一列里移动、左键回视频、下键回全屏键，都是上游原有的行为。跳过去时顺带把控制栏重新唤出并重新计时。有面板打开（选集、倍速、清晰度、诊断、评论……）或在别的页面时，按键一律交给上游 |
+| 2 | 控制栏 4 秒就自动收起并把焦点丢回视频，遥控器稍一犹豫就得重按 | 空闲时间改为 10 秒（`window.HongguoForkControlsIdleMs`）。暂停时本来就不计时，不变 |
+| 3 | 找剧页一进去焦点就落在搜索框，电视键盘立刻弹出并把下键吃掉；海报区被“猜你想搜 / 热门搜索”挤到首屏之外 | 从侧边栏进找剧页时焦点改落到第一张海报，键盘不弹（列表还在加载就等第一张海报出现）。“猜你想搜 / 热门搜索”一栏隐藏，筛选行和海报上到首屏。想用搜索框：从海报或筛选行一路往上走，这是有意进去的，不会被拉走；中途按了任何方向键也会取消跳转 |
+| 4 | 侧边栏 200px，占了两成屏幕 | 默认模式改成 108px 的纯文字栏（图标隐藏，只留文字），主内容区随之变宽。「继续观看」只留海报，标题在聚焦时以气泡显示（借用上游的气泡逻辑）。「设置 → 侧边栏显示」里的“仅图标”仍是上游的 104px 图标栏，不受影响 |
+| 5 | 不要「打赏」「应用」 | 侧边栏这两项，以及播放诊断面板里的打赏入口，都 `display: none`。元素还留在页面里，上游代码不会因为找不到它们而出错；它们也拿不到焦点，所以没有别的路能进到那两页 |
+
+`fork-tv.js` 不含上游逻辑：`app.js` 没有导出 `window.HongguoTV.fork` 时它什么都不做
+（比如哪天只部署了上游页面）。样式全部挂在 `<html class="is-fork-tv">` 之下。
+
+第二批（计划中）：腾讯视频 TV 那样的首页——顶部导航、大海报、横向海报行。先在电脑上出
+效果图，定了再做。
 
 ## 签名密钥
 
@@ -218,9 +271,21 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
   `Success`）：`pm list packages` 同时列出 `rocks.aston.hongguotv.mpv`（官方，仍在前台播放，
   进程号未变）和 `rocks.aston.hongguotv.mpv.fork`（versionName 0.2.188，versionCode 138，
   `primaryCpuAbi=armeabi-v7a`）。**与官方包并存安装成立**，安装不改变前台、不启动应用。
-- **尚未实测**：定制包还没有在电视上启动过（当晚电视一直在使用）。所以「应用内不再提示
-  更新」「登录后云端数据回来」「调试通道可用」「两个包同时运行」目前只在代码和校验层面
-  成立；遥控器走查也还没做。做完后把结果补记在这里。
+- 2026-12-05 晚，`e16d5ec` 的定制版第一次在电视上启动（用遥控器从桌面打开，与官方包
+  并存运行）。**调试通道可用**：`adb forward tcp:<端口> localabstract:webview_devtools_remote_<进程号>`
+  之后能读页面状态和焦点元素、注入按键。两个限制：页面自己的截图命令（DevTools
+  `Page.captureScreenshot`）在这个 WebView 上永远不回包，改用 `screencap`；`screencap`
+  会阻塞约 3.5 秒。
+- 真机走查结论（`e16d5ec`，即不含任何交互定制的版本）：按键响应正常——焦点切换 8–30 ms，
+  主线程每个键 15–45 ms；视频上左/右 = 快退/快进 10 秒，上/下 = 切集，菜单键 = 唤出
+  控制栏，长按连发能移动焦点。看出来的问题就是上表 1–3。另外记下、暂未处理：侧边栏
+  焦点到顶会回绕、到底不回绕；选集面板是 4 列网格，310 集要滚很久；倍速、清晰度面板正常。
+- 走查播放页那一轮，对方正拿着遥控器在操作（系统日志两分钟内 57 次真实按键），注入的键
+  和真实的键混在一起，那一轮里“右键从播放跳到点赞”等几条结论是错的，已用 100 ms 采样的
+  时间线重测推翻。此后的规矩：遥控器有人在用就不注入按键。
+- **第一批交互定制（上表 1–5）**：代码已提交，20 条自动测试通过（本机用 Edge 的无头
+  模式跑的，云端构建会再用 Node 跑一遍）。**构建、校验、装机、真机复测尚未做**，做完把
+  结果补记在这里。
 
 ## GitHub Actions 的已知坑（都踩过）
 
