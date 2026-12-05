@@ -116,7 +116,8 @@ function loadFork(doc, state, exported = true) {
     },
     document: doc,
     // What the page schedules for right now runs at once; a real wait is kept to be expired by hand.
-    setTimeout: (fn, ms) => { calls.push(['timeout', ms]); if (ms <= 20) fn(); else timers.push(fn); return 1; },
+    setTimeout: (fn, ms) => { const id = timers.length + 1; calls.push(['timeout', ms]); if (ms <= 20) fn(); else timers.push(fn); return id; },
+    clearTimeout: id => { calls.push(['clearTimeout', id]); },
     MutationObserver: class { constructor(callback) { this.callback = callback; observers.push(this); } observe(target, options) { calls.push(['observe', options]); } },
     addEventListener: (type, fn, capture) => { listeners[type] = { fn, capture }; }
   });
@@ -281,10 +282,12 @@ test('switching episodes shows which one, and the hint goes away on its own', ()
   assert.equal(toast.textContent, '第4集 · 共80集');
   assert.equal(toast.classList.contains('is-shown'), true);
   assert.deepEqual(f.did('timeout'), [['timeout', 2600]]);
+  assert.deepEqual(f.did('clearTimeout'), [['clearTimeout', 0]], 'nothing was pending before');
   f.context.HongguoForkEpisodeSwitch(5, 0);
   assert.equal(page.doc.body.appended.length, 1, 'the same element is used again');
   assert.equal(toast.textContent, '第5集', 'nothing is said about a count that is unknown');
   assert.equal(f.timers.length, 2);
+  assert.deepEqual(f.did('clearTimeout').slice(-1), [['clearTimeout', 1]], 'the first hide was called off');
   f.timers[1]();
   assert.equal(toast.classList.contains('is-shown'), false);
 });
