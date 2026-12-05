@@ -128,8 +128,16 @@ git push --force-with-lease origin tv-ergonomics
   `settings.setAllowContentAccess(false)`）。
 - `release.yml`：顶部注释、「Verify release source line」的 `--branch`、job 级
   `HONGGUO_FORK_BUILD` 环境变量、两个上传步骤、其余 6 处 `if:` 守卫。
-- `tv-ergonomics` 的改动集中在 `core/cmd/hongguotv/ui/app.js` 的 `handleKey()`，
-  上游也常改这个函数。优先采用上游的新逻辑，再把本 fork 的改动以补丁形式加回去。
+- `tv-ergonomics` 的交互改动放在**独立文件** `core/cmd/hongguotv/ui/fork-tv.js`，在
+  `index.html` 末尾 `app.js` 之后加一行 `<script src="/fork-tv.js">` 引入（`//go:embed ui`
+  会自动带上新文件）。这样上游天天改的 `app.js` 基本不用动，rebase 时只有
+  `index.html` 末尾那一行需要贴回。挂接点有两个：按键拦截用 `window` 上的**捕获阶段**
+  `keydown` 监听（上游的 `handleKey` 挂在 `document` 的捕获阶段，晚于它执行）；安卓上的
+  上/下键不产生 DOM 按键事件，而是经 `window.HongguoTV.remoteKey()` 桥进入页面，所以要
+  同时包装这个函数。确实需要 `app.js` 的内部函数时，才在 `window.HongguoTV = {...}`
+  那一行导出——那是唯一需要改 `app.js` 的地方。
+- 另外注意：安卓上内核每次重启都换端口，网页的 `localStorage` 不保证保留，定制版里
+  新增的设置要经 `window.HongguoTVPreferences`（原生）保存，参照 `startup-page.js`。
 - rebase 完必须跑一次云端构建（它会执行 Go 测试、JS 测试、Android 单元测试和 lint），
   再装到电视。
 
@@ -163,6 +171,19 @@ adb uninstall rocks.aston.hongguotv.mpv.fork                # 不想要了就卸
 
 真机上按键、截图走 `docs/fork/tools/tv_drive.py`（`key:DOWN@3 shot:名字 focus`
 这样的步骤串；`keys:<秒>` 会录下遥控器的原始按键码，只在愿意配合按键时使用）。
+读页面状态、测按键耗时走 `docs/fork/tools/tv_probe.py`（`state` / `eval` / `shot` /
+`keytime`；经调试通道，需要应用在前台运行）。
+
+校验下载回来的包（不依赖 apksigner / aapt / keytool）：
+
+```sh
+python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verification.json
+```
+
+它按**精确值**比对包名、authority、应用名、ABI、SHA-256，并从 v1（JAR）和 v2
+（APK Signing Block）两处签名里取出证书指纹，要求都等于本 fork 的密钥、且不含上游
+作者的证书。任何一项不符都会以非零退出。解析器已用电视上拉下来的官方包对照验证
+（两处签名都读出上游脚本里写死的作者指纹）。
 
 ## 签名密钥
 
@@ -182,7 +203,19 @@ adb uninstall rocks.aston.hongguotv.mpv.fork                # 不想要了就卸
 
 - 2026-12-05，提交 `8049ce3`：分别从 `main` 和 `tv-ergonomics` 手动触发，两次都是
   构建、签名校验、上传 artifact 全部通过，Android 5 及之后的步骤均被跳过，每次约 5 分钟。
-- 独立应用 ID + 关闭自更新：见本文件末尾的后续记录。
+- 独立应用 ID + 关闭自更新（`38aea90`，从 `main` 触发，构建通过）：云端
+  `apk-verification.json` 记录两个包的 ID 为 `rocks.aston.hongguotv.fork` /
+  `rocks.aston.hongguotv.mpv.fork`，签名均为本 fork 密钥。
+- 2026-12-05，提交 `e16d5ec`（上一条 + WebView 调试通道，从 `tv-ergonomics` 触发）：构建通过
+  （run 47531871839，约 4.5 分钟）。`hongguo-tv-fork-mpv-0.2.188.apk` 用 `fetch_artifact.py`
+  10 连接 2.5 分钟取回（单连接要 25 分钟以上）。`verify_fork_apk.py` 本机校验**全部通过**：
+  清单字符串池里包名精确为 `rocks.aston.hongguotv.mpv.fork`、不含官方包名；authority 为
+  `…mpv.fork.updates` / `…mpv.fork.recommendedapps`；应用名「红果短剧 · 定制版」；ABI 含
+  `armeabi-v7a`；SHA-256 `9ed16565…` 与 `SHA256SUMS.txt` 一致；v1（`META-INF/CERT.RSA`）
+  和 v2（APK Signing Block）两处签名的证书指纹都是 `790fe187…`（本 fork 密钥），不含上游
+  作者的证书；包大小、版本号与云端记录一致。
+- **尚未实测**：定制包还没装到电视上。所以「与官方包并存安装」「应用内不再提示更新」
+  「登录后云端数据回来」「调试通道可用」目前只在代码和云端校验层面成立，装机后把结果补记在这里。
 
 ## GitHub Actions 的已知坑（都踩过）
 
