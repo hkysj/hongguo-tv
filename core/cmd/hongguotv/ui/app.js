@@ -2544,6 +2544,8 @@
 
     // Keep the video area focused while playFeedItem cancels the old request,
     // resolves the new episode, and restores the existing transition/loading UI.
+    // Personal fork (ui/fork-tv.js) puts the target episode on screen; nothing else listens.
+    if (typeof window !== 'undefined' && typeof window.HongguoForkEpisodeSwitch === 'function') window.HongguoForkEpisodeSwitch(target, total);
     playFeedItem(feedIndex, target, 0);
     goFocus(document.getElementById('hero-feed-focus'));
     return true;
@@ -3720,10 +3722,13 @@
     fork: {
       goFocus: goFocus,
       revealControls: revealControls,
+      hideControls: hideControls,
       state: function () {
         return {
           mode: pageMode(),
           playbackPage: isPlaybackPage(),
+          cinema: shell.classList.contains('is-cinema'),
+          controlsHidden: shell.classList.contains('is-controls-hidden'),
           modal: !!(detailModalOpen || playerOptionsOpen || confirmOpen || discussionOpen || coreConnectionModalOpen || scanModalOpen() || accountCountryModalOpen || supportModalOpen || rankFilterOpen || detailCastOpen || playbackCommandMenuOpen || actorWorksOpen || accountKeypadOpen() || (endRecommendations && endRecommendations.isOpen()))
         };
       }
