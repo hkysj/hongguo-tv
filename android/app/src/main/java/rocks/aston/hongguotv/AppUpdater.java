@@ -40,6 +40,8 @@ import org.json.JSONObject;
 /** Native update transport and installation. No repository credentials enter the APK. */
 final class AppUpdater {
     private static final int SAVE_APK_PERMISSION = 20401;
+    // Debug and personal-fork builds never check, download or install updates.
+    private static final boolean SELF_UPDATE_DISABLED = BuildConfig.DEBUG || BuildConfig.FORK_BUILD;
     interface Host {
         boolean trusted();
         boolean foreground();
@@ -122,7 +124,11 @@ final class AppUpdater {
         if (started || destroyed) return;
         started = true;
         worker.execute(this::cleanupCache);
-        if (BuildConfig.DEBUG) { state = "unsupported"; message = "调试版不覆盖更新，请使用正式版"; publish(); return; }
+        if (SELF_UPDATE_DISABLED) {
+            state = "unsupported";
+            message = BuildConfig.FORK_BUILD ? "定制版不在这里更新，新版本通过电脑安装" : "调试版不覆盖更新，请使用正式版";
+            publish(); return;
+        }
         long now = System.currentTimeMillis();
         if (UpdatePolicy.automaticCheckDue(now, preferences.getLong("last_auto_attempt", 0))) {
             preferences.edit().putLong("last_auto_attempt", now).apply();
@@ -163,7 +169,7 @@ final class AppUpdater {
     }
 
     private void checkNow(boolean manual) {
-        if (destroyed || downloading || checking || savingApk || pendingSavePermission != null || pendingSaveResume != null || "installing".equals(state) || BuildConfig.DEBUG
+        if (destroyed || downloading || checking || savingApk || pendingSavePermission != null || pendingSaveResume != null || "installing".equals(state) || SELF_UPDATE_DISABLED
                 || preferences.getBoolean("waiting_permission", false)
                 || preferences.getBoolean("waiting_installer", false)) return;
         checking = true; manualPrompt = manual; state = "checking"; message = "正在检查更新…"; publish();
@@ -822,7 +828,7 @@ final class AppUpdater {
     private void publish() {
         try {
             JSONObject value = new JSONObject();
-            value.put("supported", !BuildConfig.DEBUG); value.put("current_version", BuildConfig.VERSION_NAME);
+            value.put("supported", !SELF_UPDATE_DISABLED); value.put("current_version", BuildConfig.VERSION_NAME);
             value.put("variant", BuildConfig.VARIANT_ID); value.put("edition", UpdatePolicy.edition(BuildConfig.VARIANT_ID));
             value.put("current_code", BuildConfig.VERSION_CODE); value.put("state", state); value.put("message", message);
             value.put("downloaded", downloaded);

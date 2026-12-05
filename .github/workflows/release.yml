@@ -8,6 +8,12 @@
 # Upstream's workflow does not upload artifacts at all, so without this switch
 # a dispatch run builds the APKs and then discards them with the runner.
 #
+# The same variable also reaches the Gradle build as HONGGUO_FORK_BUILD: fork
+# builds get a ".fork" application-id suffix and their own label, so they
+# install beside the official app instead of being rejected for a different
+# signature, and their APK self-updater is disabled (upstream only publishes
+# official-signed packages, which could never be installed over a fork build).
+#
 # Leave the variable unset to get upstream's behaviour back unchanged.
 name: Release APK
 
@@ -33,6 +39,7 @@ jobs:
       cancel-in-progress: false
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      HONGGUO_FORK_BUILD: ${{ vars.HONGGUO_FORK_BUILD_ONLY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -164,19 +171,25 @@ jobs:
         run: |
           out="$RUNNER_TEMP/hongguo-fork"
           mkdir -p "$out"
-          cp android/app/build/outputs/apk/standard/release/app-standard-release.apk "$out/hongguo-tv-$APP_VERSION.apk"
-          cp android/app/build/outputs/apk/mpv/release/app-mpv-release.apk "$out/hongguo-tv-mpv-$APP_VERSION.apk"
+          std="$GITHUB_WORKSPACE/android/app/build/outputs/apk/standard/release/app-standard-release.apk"
+          mpv="$GITHUB_WORKSPACE/android/app/build/outputs/apk/mpv/release/app-mpv-release.apk"
+          cp "$std" "$out/hongguo-tv-fork-standard-$APP_VERSION.apk"
+          cp "$mpv" "$out/hongguo-tv-fork-mpv-$APP_VERSION.apk"
           cp "$RUNNER_TEMP/apk-verification.json" "$out/"
+          id_of() { "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$1" | grep "^package: name=" | cut -d"'" -f2; }
           {
             echo "source_repository: $GITHUB_REPOSITORY"
             echo "source_ref: $GITHUB_REF_NAME"
             echo "source_commit: $GITHUB_SHA"
             echo "built_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "app_version: $APP_VERSION"
+            echo "application_id_standard: $(id_of "$std")"
+            echo "application_id_mpv: $(id_of "$mpv")"
             echo "fork_build_only: true"
           } > "$out/BUILD-INFO.txt"
-          (cd "$out" && sha256sum "hongguo-tv-$APP_VERSION.apk" "hongguo-tv-mpv-$APP_VERSION.apk" > SHA256SUMS.txt)
+          (cd "$out" && sha256sum "hongguo-tv-fork-standard-$APP_VERSION.apk" "hongguo-tv-fork-mpv-$APP_VERSION.apk" > SHA256SUMS.txt)
           echo "FORK_ARTIFACT_NAME=fork-apk-v$APP_VERSION-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          cat "$out/BUILD-INFO.txt"
           ls -la "$out"
       - name: Upload fork build artifacts
         if: vars.HONGGUO_FORK_BUILD_ONLY == 'true'

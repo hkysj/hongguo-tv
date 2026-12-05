@@ -7,6 +7,44 @@
 上游仓库没有声明开源协议（License = None）。本 fork 仅作个人使用；不要把这里
 构建出的 APK 再分发出去。
 
+## 一句话理解这个 fork
+
+设置仓库变量 **`HONGGUO_FORK_BUILD_ONLY=true`** 之后，这里构建出来的是**另一个应用**：
+
+| | 官方包 | 本 fork 构建出来的包 |
+| --- | --- | --- |
+| 应用 ID（MPV 版） | `rocks.aston.hongguotv.mpv` | `rocks.aston.hongguotv.mpv.fork` |
+| 应用 ID（标准版） | `rocks.aston.hongguotv` | `rocks.aston.hongguotv.fork` |
+| 桌面上的名字 | 红果短剧 | 红果短剧 · 定制版 |
+| 签名 | 作者的密钥 | 本 fork 自己的密钥 |
+| APK 自更新 | 每天检查作者仓库 | **关闭**（设置页显示说明，按钮禁用） |
+| 协议脚本热更新 | 开 | 开（原样继承，不受影响） |
+
+所以两者**并排安装、互不覆盖、各存各的数据**：官方包原封不动地留着当退路，
+fork 包可以随时卸载。fork 包自己升级（v1 → v2）是同一 ID、同一签名，**原地覆盖、
+数据保留**。
+
+不设这个变量时，工作流和应用都按设计回到上游行为（这一点是按代码推断的，
+**没有实跑验证过**；真要恢复上游行为时，先跑一次再下结论）。
+
+## 开关：`HONGGUO_FORK_BUILD_ONLY`
+
+```sh
+gh variable set HONGGUO_FORK_BUILD_ONLY --repo hkysj/hongguo-tv --body true
+```
+
+它同时控制三件事：
+
+1. **流水线**（`release.yml`）：手动构建可以从任意分支触发；签名校验后把 APK 打包成
+   artifact `fork-apk-v<版本>-<短 SHA>`（保留 14 天）；跳过只为发布而存在的部分——
+   Android 5 兼容线、release bundle 的准备与校验、以及全部发布步骤。
+2. **应用身份**（`android/app/build.gradle`，读环境变量 `HONGGUO_FORK_BUILD`）：
+   应用 ID 加 `.fork` 后缀、应用名改为「红果短剧 · 定制版」、生成 `BuildConfig.FORK_BUILD`。
+3. **关闭 APK 自更新**（`AppUpdater.java`）：复用上游给调试版准备的「不更新」路径。
+
+注意：这是仓库级设置，**不在 git 里**。重建 fork 或换仓库后要重新设置；
+漏设的症状是构建成功但拿不到 artifact，或者在 Android 5 一步失败。
+
 ## 上游流程里三个只有「自己 build」才会撞上的限制
 
 上游的 `release.yml` 是为「打 tag → 直接发 Release」设计的，不是为「只构建」设计的：
@@ -20,45 +58,32 @@
 3. **手动构建只允许从 `main` 分支跑**（`scripts/verify_release_source.py`），
    个人定制分支因此无法构建。
 
-三者都由仓库变量 **`HONGGUO_FORK_BUILD_ONLY`** 这一个开关处理，改动全部在
-`release.yml` 内。没有这个变量时，按设计工作流应与上游行为一致（这一点是按代码
-推断的，**没有实跑验证过**；真要恢复上游行为时，先跑一次再下结论）。
+## 另外两个来自「换了签名密钥」的问题
 
-## 开关：`HONGGUO_FORK_BUILD_ONLY`
+4. **签名不同的包装不进已装了官方包的电视。** Android 直接拒绝安装（不是覆盖）。
+   → fork 包改用独立的应用 ID，与官方包并存。
+5. **APK 自更新会一直失败。** 更新器写死指向作者的发布仓库，并且要求下载包的签名
+   与已安装应用一致（`AppUpdater.verifyArchive()`）。fork 包去拉官方包，每次都会在
+   校验签名时被拦下，而上游几乎天天发版。→ fork 包关闭 APK 自更新，新版本通过电脑
+   用 ADB 安装。
 
-```sh
-gh variable set HONGGUO_FORK_BUILD_ONLY --repo hkysj/hongguo-tv --body true
-```
-
-设为 `true` 时（本 fork 的常态）：
-
-- 手动构建可以从**任意分支**触发；
-- 签名校验通过后，把标准版和 MPV 版 APK、签名校验结果、`BUILD-INFO.txt`、
-  `SHA256SUMS.txt` 打包成 artifact `fork-apk-v<版本>-<短 SHA>`，保留 14 天；
-- 跳过只为发布而存在的部分：Android 5 兼容线、release bundle 的准备与校验、
-  以及**全部**发布步骤（发布步骤的条件里显式排除了 build-only 模式，所以即使误推
-  tag 或误勾发布重试，按设计也不会发布——这一条同样未实测）。
-
-已实测（2026-12-05，提交 `8049ce3`）：分别从 `main` 和 `tv-ergonomics` 手动触发，
-两次都是构建、签名校验、上传 artifact 全部通过，Android 5 及之后的步骤均被跳过，
-每次约 5 分钟。
-
-注意：这是仓库级设置，**不在 git 里**。重建 fork 或换仓库后要重新设置；
-漏设的症状是构建成功但拿不到 artifact，或者在 Android 5 一步失败。
+协议脚本的热更新（`core/internal/jsupdate`，从作者仓库拉取并用内置公钥验签）**不动**：
+红果改接口时作者的修复照常生效，不需要新 APK。
 
 ## 分支模型
 
 | 分支 | 用途 | 规则 |
 | --- | --- | --- |
-| `main` | 上游镜像 + 极少量 fork 基建 | 只允许「追加在 upstream/main 之上」的提交；对上游文件的改动仅限下文列出的位置 |
+| `main` | 上游镜像 + 少量 fork 基建 | 只允许「追加在 upstream/main 之上」的提交；对上游文件的改动仅限下文列出的位置 |
 | `tv-ergonomics` | 个人遥控器/交互定制 | 所有改动以**独立提交**存在，一个主题一个提交，方便 rebase |
 
-`main` 上允许存在的 fork 专属内容：
+`main` 上允许存在的 fork 专属内容（全部默认关闭，不设变量即上游行为）：
 
 - `.github/workflows/signing-bootstrap.yml` —— 新增文件，一次性生成签名密钥
-  （GitHub 要求 `workflow_dispatch` 的 workflow 必须存在于默认分支）
-- `.github/workflows/release.yml` —— 顶部注释，加上 `HONGGUO_FORK_BUILD_ONLY`
-  相关的几处小改动（共约 50 行）。**不要在这个文件里放别的定制。**
+- `.github/workflows/release.yml` —— 顶部注释 + `HONGGUO_FORK_BUILD_ONLY` 相关的小改动
+- `android/app/build.gradle` —— `forkBuild` 开关：应用 ID 后缀、应用名、`FORK_BUILD` 字段
+- `android/.../AppUpdater.java` —— `SELF_UPDATE_DISABLED` 常量（= DEBUG 或 FORK_BUILD）
+- `scripts/verify_apks.py` —— fork 构建按 fork 的 ID 和名字校验（校验本身不放松）
 - `docs/fork/` —— 新增目录，本手册等
 
 除此之外 `main` 与 `upstream/main` 的差异应当为空。检查：
@@ -91,10 +116,12 @@ git push --force-with-lease origin tv-ergonomics
 
 ### rebase 冲突怎么处理
 
-- `main` 上的冲突只可能在 `release.yml`。处理原则：**采用上游的新内容，然后把
-  `HONGGUO_FORK_BUILD_ONLY` 相关的几行原样加回去**（顶部注释、「Verify release
-  source line」的 `--branch`、两个上传步骤、其余 6 处 `if:` 守卫）。
-  上游若重排或重命名了步骤，守卫要跟着贴到对应的新位置上。
+原则都一样：**采用上游的新内容，再把 fork 的开关相关几行原样加回去。**
+
+- `build.gradle`：上游每次发版会改顶部的版本号行，fork 的改动在别处，通常不冲突。
+- `AppUpdater.java`、`verify_apks.py`：把 `SELF_UPDATE_DISABLED` / `FORK_BUILD` 相关行贴回。
+- `release.yml`：顶部注释、「Verify release source line」的 `--branch`、job 级
+  `HONGGUO_FORK_BUILD` 环境变量、两个上传步骤、其余 6 处 `if:` 守卫。
 - `tv-ergonomics` 的改动集中在 `core/cmd/hongguotv/ui/app.js` 的 `handleKey()`，
   上游也常改这个函数。优先采用上游的新逻辑，再把本 fork 的改动以补丁形式加回去。
 - rebase 完必须跑一次云端构建（它会执行 Go 测试、JS 测试、Android 单元测试和 lint），
@@ -110,27 +137,38 @@ gh run watch <run-id> --repo hkysj/hongguo-tv
 gh run download <run-id> --repo hkysj/hongguo-tv -n fork-apk-v<版本>-<短SHA> -D out/
 ```
 
+artifact 里有 `hongguo-tv-fork-mpv-<版本>.apk`、`hongguo-tv-fork-standard-<版本>.apk`、
+`apk-verification.json`、`BUILD-INFO.txt`（含提交号和应用 ID）、`SHA256SUMS.txt`。
+
 安装到电视（Android 9，32 位 ARM，只认 `armeabi-v7a`；使用 MPV 版）：
 
 ```sh
 adb connect 192.168.31.123:5555
-adb install -r -t out/hongguo-tv-mpv-<version>.apk
+adb install -r -t out/hongguo-tv-fork-mpv-<version>.apk     # 与官方包并存
+adb uninstall rocks.aston.hongguotv.mpv.fork                # 不想要了就卸掉，官方包不受影响
 ```
+
+从 GitHub 下载 artifact 在这个网络上可能很慢（直连实测约 20 KB/s）。
 
 ## 签名密钥
 
 - 权威副本：`D:\hkysj-forks\secrets\hongguo-signing-key\`（在仓库之外，附带 README）
 - 云端副本：仓库 Secrets `ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD /
   ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD`
-- 与上游官方包**签名不同**，所以本 fork 的包无法覆盖安装官方包，反之亦然。
-  切换方向需要卸载重装；登录过账号的话收藏/历史会从云端同步回来。
-- 丢失密钥 = 以后编译的新版无法覆盖安装到电视。请把权威副本另外备份到密码管理器或加密盘。
+- fork 包之间互相覆盖升级靠的就是这把密钥不变。丢失 = 以后的新包装不到已装了
+  旧 fork 包的电视上（需要先卸载）。请把权威副本另外备份到密码管理器或加密盘。
 
 ## Actions 额度
 
 上游的 `CI` 与 `Android 5 compatibility` 是 `on: push`，每次推代码都会跑全平台
 矩阵。本 fork 已在 GitHub 设置里把这两个 workflow **手动禁用**（仓库文件未改，
 所以与上游无 diff），需要时可在 Actions 页面手动触发。
+
+## 实测记录
+
+- 2026-12-05，提交 `8049ce3`：分别从 `main` 和 `tv-ergonomics` 手动触发，两次都是
+  构建、签名校验、上传 artifact 全部通过，Android 5 及之后的步骤均被跳过，每次约 5 分钟。
+- 独立应用 ID + 关闭自更新：见本文件末尾的后续记录。
 
 ## GitHub Actions 的已知坑（都踩过）
 
@@ -144,6 +182,9 @@ adb install -r -t out/hongguo-tv-mpv-<version>.apk
   文件路径、每次 push 都产生一个没有 job 的失败 run、dispatch 报
   `Workflow does not have 'workflow_dispatch' trigger`。排查办法：用对照实验
   （一个已知能解析的最小 workflow，逐步装入可疑内容）而不是靠猜。
+- **不要在多层引号里写带 `\1` 这类反斜杠转义的正则。** 这次 `\1` 被当成八进制转义，
+  变成了 `\x01` 控制字符写进了文件。改用 `grep | cut -d"'" -f2` 这种无需转义的写法，
+  并在落盘后扫一遍控制字符。
 - **`GITHUB_TOKEN` 无法写 Secrets**（`permissions` 没有 `secrets` 这一项）。
   要写 Secrets 只能用 PAT 或本地 `gh secret set`。
 - **自定义环境变量和 workflow 输入会原样打印进步骤日志**（只有 Secrets 自动掩码

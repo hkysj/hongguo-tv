@@ -8,6 +8,12 @@ import re
 import subprocess
 import zipfile
 
+# Personal-fork builds (HONGGUO_FORK_BUILD=true) are a separate app beside the
+# official one: the application id gains ".fork" and the label says so.
+FORK_BUILD = os.environ.get('HONGGUO_FORK_BUILD') == 'true'
+FORK_ID_SUFFIX = '.fork'
+FORK_LABEL = "红果短剧 · 定制版"
+
 def verify_native_libraries(names, variant):
     for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64'):
         assert f'lib/{abi}/libhongguotv.so' in names
@@ -26,13 +32,13 @@ def verify(apk, variant, version, code, debug=False):
     tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/35.0.0'
     badging = subprocess.check_output([str(tools / 'aapt'), 'dump', 'badging', str(apk)], text=True)
     suffix = '.mpv' if variant == 'mpv' else ''
-    package = 'rocks.aston.hongguotv' + suffix + ('.debug' if debug else '')
+    package = 'rocks.aston.hongguotv' + suffix + (FORK_ID_SUFFIX if FORK_BUILD else '') + ('.debug' if debug else '')
     assert f"name='{package}'" in badging
     assert f"versionCode='{code}'" in badging
     assert f"versionName='{version}{'-debug' if debug else ''}'" in badging
     assert "sdkVersion:'23'" in badging
     assert debug == ('application-debuggable' in badging)
-    assert "application-label:'红果短剧'" in badging
+    assert f"application-label:'{FORK_LABEL if FORK_BUILD else '红果短剧'}'" in badging
     signature = subprocess.check_output([str(tools / 'apksigner'), 'verify', '--verbose', '--print-certs', str(apk)], text=True)
     signer = re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)', signature)
     assert signer
