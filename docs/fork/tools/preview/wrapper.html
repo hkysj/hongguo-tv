@@ -1,0 +1,149 @@
+<!doctype html><!--
+  Preview wrapper for the fork's UI, served by preview_server.py as /__preview?state=...
+  It loads the real index.html in an iframe and keeps a state applied, so a screenshot
+  or a DOM dump has something to look at. The server fills this file in with Python's
+  percent formatting, so a literal percent sign is written twice in here.
+  States:
+    home (the default), plain (the fork's stylesheet removed), focus (找剧 focused in the rail),
+    icons ("仅图标" rail), watching / watchfocus (a 继续观看 card),
+    radar, radar-growth, and the same with -plain (榜单雷达 filled with 100 rows;
+      focus=<n> focuses a row, focus2=<n> a second one a tick later),
+    cinema (fullscreen layout with the episode hint and a notice), cinemaback (the back key
+      through HongguoTV.requestBack()).
+  Any name that starts with tv or radar gets the classes compat.js and app.js put on a TV's page.
+  debug=1 keeps the iframe at 960x540 and writes measurements into <pre id="dbg"> for --dump-dom.
+--><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%%;background:#000}
+iframe{border:0;width:100%%;height:100%%}body[data-debug="1"] iframe{width:960px;height:540px}#dbg{position:fixed;left:0;top:0;z-index:9;margin:0;padding:4px;background:#000;color:#0f0;font:11px monospace;white-space:pre-wrap;max-height:100%%;overflow:hidden}</style></head><body data-debug="%(debug)s"><iframe id="f" src="/index.html"></iframe><pre id="dbg"></pre>
+<script>
+var params = %(params)s;
+var state = params.state, focusIndex = params.focus, focus2 = params.focus2 === undefined ? -1 : params.focus2;
+var focused = false, stage = 0, measured = false, debug = params.debug;
+function focusRow(el) {
+  Array.prototype.forEach.call(el.parentNode.querySelectorAll('.is-focused'), function (x) { x.classList.remove('is-focused'); });
+  el.focus(); el.classList.add('is-focused');
+}
+
+var TITLES = ['\u4e07\u5996\u56fe\u5f55\u4f20\u7b2c\u5341\u4e94\u5b63', '\u65e0\u9650\u767d\u7ca5\uff0c\u7ca5\u53ef\u662f\u5fe0\u81e3\u554a',
+  '\u91cd\u751f\u4e4b\u6211\u5728\u8c6a\u95e8\u5f53\u56e2\u5ba0', '\u95ea\u5a5a\u8001\u516c\u662f\u9996\u5bcc', '\u6211\u5728\u516b\u96f6\u5e74\u4ee3\u5f53\u540e\u5988',
+  '\u79bb\u5a5a\u540e\u5979\u60ca\u8273\u4e86\u4e16\u754c', '\u5927\u4f6c\u7684\u5fc3\u5c16\u5ba0\u53c8\u7f8e\u53c8\u98d2'];
+// The same cells app.js builds in radarOfficialRow / radarGrowthRow, with the longest values
+// the formatters can print.
+function radarRow(d, kind, n) {
+  var row = d.createElement('div');
+  row.className = 'radar-row radar-' + kind + '-row'; row.tabIndex = 0; row.setAttribute('role', 'button');
+  function cell(cls, text) { var s = d.createElement('span'); s.className = cls; s.textContent = text; row.appendChild(s); }
+  var type = ['\u771f\u4eba', 'AI', '\u6f2b\u5267'][n %% 3];
+  var title = TITLES[n %% TITLES.length] + (n %% 4 === 1 ? '\u4e4b\u91cd\u751f\u5f52\u6765\u4ecd\u662f\u9876\u6d41' : '');
+  if (kind === 'official') {
+    cell('radar-rank', n + 1);
+    cell('radar-delta ' + (n %% 3 ? 'is-up' : 'is-down'), n %% 3 ? '\u2191 ' + (n * 7 %% 50) : '\u2014 \u6301\u5e73');
+    cell('radar-title-cell', title);
+    cell('radar-type-cell', type);
+    cell('radar-number-cell radar-hot-cell', (7371 - n * 13) + '\u4e07');
+    cell('radar-number-cell', '+' + (260.1 - n).toFixed(1) + '\u4e07');
+    cell('radar-number-cell', '+' + (5.7 - n * 0.01).toFixed(1) + '\u4e07');
+    cell('radar-score-cell', (9.6 - n * 0.01).toFixed(2));
+    cell('radar-number-cell', (365 - n) + '\u5929');
+  } else {
+    cell('radar-rank', n + 1);
+    cell('radar-title-cell', title);
+    cell('radar-type-cell', type);
+    cell('radar-number-cell radar-hot-cell', (7371 - n * 13) + '\u4e07');
+    cell('radar-number-cell radar-growth-primary', '+' + (260.1 - n).toFixed(1) + '\u4e07');
+    cell('radar-rate-cell', (123.45 - n).toFixed(2) + '%%');
+    cell('radar-number-cell', '+' + (5.7 - n * 0.01).toFixed(1) + '\u4e07');
+    cell('radar-number-cell', '+' + (1234.5 - n).toFixed(1) + '\u4e07');
+  }
+  row.addEventListener('focus', function () { try { row.scrollIntoView({ block: 'nearest' }); } catch (ignore) {} });
+  return row;
+}
+// Measurements of the radar table, written into this document for --dump-dom.
+function metrics(d, growth) {
+  function box(el) { var r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; }
+  function cells(el) { return Array.prototype.map.call(el.children, function (c) { return c.textContent.trim() + ' ' + box(c).join(',') + ' sw' + c.scrollWidth; }); }
+  var page = d.getElementById('rank-page'), table = d.querySelector(growth ? '.radar-growth-table' : '.radar-official-table');
+  var head = table.querySelector('.radar-table-head'), row = d.activeElement, cs = d.defaultView.getComputedStyle(head);
+  return JSON.stringify({
+    html: d.documentElement.className, fork: !!(d.defaultView.HongguoTV && d.defaultView.HongguoTV.fork),
+    forkStyles: Array.prototype.filter.call(d.querySelectorAll('style'), function (x) { return x.textContent.indexOf('Personal fork') >= 0; }).length,
+    sidebar: box(d.querySelector('.sidebar')), headStyle: Array.prototype.filter.call(d.querySelectorAll('style'), function (x) { return x.textContent.indexOf('radar-table') >= 0; }).length,
+    page: {box: box(page), scrollTop: page.scrollTop, clientHeight: page.clientHeight, scrollHeight: page.scrollHeight, overflowY: d.defaultView.getComputedStyle(page).overflowY},
+    table: {box: box(table), clientWidth: table.clientWidth, scrollWidth: table.scrollWidth, overflow: d.defaultView.getComputedStyle(table).overflowX},
+    head: {box: box(head), position: cs.position, zIndex: cs.zIndex, cells: cells(head)},
+    active: row && row.classList.contains('radar-row') ? {index: Array.prototype.indexOf.call(row.parentNode.children, row), box: box(row), width: Math.round(row.getBoundingClientRect().width), scrollWidth: row.scrollWidth, cells: cells(row)} : null
+  }, null, 1);
+}
+// The page re-renders its sidebar on its own timers, so keep re-applying.
+function apply() {
+  var d = document.getElementById('f').contentDocument;
+  if (!d || !d.querySelector('.app-shell')) return;
+  // "tv*" and radar states stand in for the TV: the classes compat.js and app.js put on its page.
+  if (state.indexOf('tv') === 0 || state.indexOf('radar') === 0) ['tv-shell', 'legacy-flex-gap', 'legacy-aspect', 'android-shell', 'native-playback'].forEach(function (c) { d.documentElement.classList.add(c); });
+  var plain = state === 'plain' || state.slice(-6) === '-plain';
+  if (plain) {
+    d.documentElement.classList.remove('is-fork-tv');
+    Array.prototype.forEach.call(d.querySelectorAll('style'), function (sheet) { if (sheet.textContent.indexOf('Personal fork') >= 0) sheet.remove(); });
+  }
+  if (state === 'watching' || state === 'watchfocus' || state === 'tvwatch') {
+    d.getElementById('watching-return-wrap').classList.remove('is-hidden');
+    d.getElementById('watching-return-title').textContent = '\u65e0\u9650\u767d\u7ca5\uff0c\u77f4\u53ef\u662f\u5fe0\u81e3\u554a';
+    d.getElementById('watching-return-meta').textContent = '\u7b2c 12 \u96c6 \u00b7 3 \u5206\u949c\u524d';
+    d.querySelector('.app-shell').classList.add('has-watching-return');
+    if (state === 'watchfocus' && d.activeElement !== d.getElementById('watching-return')) d.getElementById('watching-return').focus();
+  }
+  if (state === 'focus') {
+    Array.prototype.forEach.call(d.querySelectorAll('.side-item'), function (item) { item.classList.remove('is-focused'); });
+    d.querySelector('.side-item[data-page="search"]').classList.add('is-focused');
+  }
+  if (state === 'icons') d.querySelector('.app-shell').classList.add('sidebar-icons');
+  // Fullscreen playback without a video: the layout, the fork's episode hint and a notice.
+  // Fullscreen playback, then the back key twice through the door the Android shell uses.
+  if (state === 'cinemaback' && !window.backDone) {
+    var full = d.querySelector('.app-shell');
+    full.setAttribute('data-mode', 'player'); full.classList.add('is-player', 'is-cinema'); full.classList.remove('is-controls-hidden');
+    d.getElementById('hero-feed-focus').focus();
+    window.backDone = true;
+    setTimeout(function () {
+      var out = [];
+      function snap(label, value) { out.push(label + ': returned ' + value + ', fullscreen ' + full.classList.contains('is-cinema') + ', controls ' + (full.classList.contains('is-controls-hidden') ? 'hidden' : 'up') + ', focus ' + (d.activeElement.id || d.activeElement.className)); }
+      snap('before', '-');
+      snap('back 1 (controls were up)', d.defaultView.HongguoTV.requestBack());
+      snap('back 2 (screen was clean)', d.defaultView.HongguoTV.requestBack());
+      document.getElementById('dbg').textContent = out.join(String.fromCharCode(10));
+    }, 800);
+  }
+  if (state === 'cinema') {
+    var full = d.querySelector('.app-shell');
+    full.setAttribute('data-mode', 'player'); full.classList.add('is-player', 'is-cinema'); full.classList.remove('is-controls-hidden');
+    var note = d.getElementById('action-notice'); note.textContent = '已经是第一集'; note.classList.remove('is-hidden');
+    if (d.defaultView.HongguoForkEpisodeSwitch) d.defaultView.HongguoForkEpisodeSwitch(4, 80);
+  }
+  if (state.indexOf('radar') === 0) {
+    // Wait for app.js and fork-tv.js to have started: the export is the last thing app.js sets up.
+    if (!(d.defaultView.HongguoTV && d.defaultView.HongguoTV.fork)) return;
+    var growth = state.indexOf('growth') >= 0;
+    var shell = d.querySelector('.app-shell');
+    shell.setAttribute('data-mode', 'rank');
+    d.getElementById('rank-page').classList.remove('is-hidden');
+    d.getElementById('rank-radar-view').classList.remove('is-hidden');
+    // The way app.js switches views: the list layout is hidden while the radar view is shown.
+    d.querySelector('#rank-page .rank-layout').classList.add('is-hidden');
+    d.getElementById('radar-growth-section').classList.toggle('is-hidden', !growth);
+    d.getElementById('radar-official-section').classList.toggle('is-hidden', growth);
+    var rows = d.getElementById(growth ? 'radar-growth-rows' : 'radar-official-rows');
+    if (!rows.firstElementChild || !rows.firstElementChild.classList.contains('radar-row')) {
+      while (rows.firstChild) rows.removeChild(rows.firstChild);
+      for (var n = 0; n < 100; n++) rows.appendChild(radarRow(d, growth ? 'growth' : 'official', n));
+    }
+    // Two focuses one tick apart stand in for two presses of the remote; the measurements
+    // follow a little later, after whatever the page schedules on focus.
+    if (stage === 0 && focusIndex >= 0 && rows.children[focusIndex]) { focusRow(rows.children[focusIndex]); stage = 1; return; }
+    if (stage === 1 && focus2 >= 0 && rows.children[focus2]) { focusRow(rows.children[focus2]); stage = 2; }
+    if (stage >= 1 && !measured) {
+      measured = true;
+      if (debug) setTimeout(function () { document.getElementById('dbg').textContent = metrics(d, growth); }, 120);
+    }
+  }
+}
+setInterval(apply, 50);
+</script></body></html>

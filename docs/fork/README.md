@@ -197,6 +197,11 @@ adb uninstall rocks.aston.hongguotv.mpv.fork                # 不想要了就卸
 
 **遥控器有人在用时不要注入按键。** 12-05 晚走查播放页时对方正拿着遥控器，系统日志里
 两分钟内有 57 次真实按键，注入的键和真实的键混在一起，那一段的结论全部作废。
+12-06 又犯了一次：装完新包顺手启动 app 并开始自动按键，对方正要自己试新版。规矩补上两条：
+**「可以安装了」只是同意安装，不是同意自动按键**——只有对方明确说「电视给你两分钟」才跑；
+`adb shell getevent` 不带伪终端时输出是整块缓冲的，拿它做「检测到真实按键就停」会晚几十秒，
+要用 `adb shell -t -t`。只读的测量（`docs/fork/tools/tv_radar_fit.py` 这样只读页面、不发按键的）
+不受这条限制。
 
 **推送之前，本机先跑一遍 JS 测试**（这台电脑没有 Node）：云端在构建前会用 Node 跑
 `tests/*.test.cjs`，任何一条不过整个构建就停了，一次来回约 5 分钟。
@@ -207,11 +212,21 @@ python -I docs/fork/tools/run_js_tests.py . fork-tv.test.cjs
 
 它用无头 Edge 加四个模块的替身跑单个测试文件，打印和 Node 一样的一行一个结果；只覆盖
 用到 `node:test` / `node:assert/strict` / `node:fs` / `node:vm` 的测试（fork 自己的那个）。
-本机预览界面同样走无头 Edge：起一个本地 HTTP 服务来提供 `core/cmd/hongguotv/ui/`
-（页面里的资源都是绝对路径，`file://` 打不开），用 `--screenshot` 截 960×540、
-`--dump-dom` 量元素位置。每次用一个新的浏览器配置目录，否则量到的是缓存里的旧 `app.js`。
-Edge 必须用 PowerShell 的 `Start-Process -Wait` 启动版本号目录里的 `msedge.exe`
-（直接从 Git Bash 或 Python 调用会立刻返回、什么都不写）。
+本机预览界面同样走无头 Edge，工具在 `docs/fork/tools/preview/`：
+
+```sh
+python -I docs/fork/tools/preview/preview_server.py core/cmd/hongguotv/ui      # 打印 PORT=<n>，一直运行
+powershell -File docs/fork/tools/preview/shot.ps1 -Url "http://127.0.0.1:<n>/__preview?state=radar&focus=0" -Out <png> -Scale 1   # 截 960x540
+python -I docs/fork/tools/preview/measure.py <n> radar 30 <名字> 27      # 量元素位置（DOM 导出），focus2=27 是第二步聚焦的行
+```
+
+`/__preview` 把真实的 `index.html` 装进 iframe 并维持一个状态（状态清单写在 `wrapper.html`
+开头）：`radar` / `radar-growth` 是填了 100 行的榜单雷达，`cinema` 是全屏布局加切集提示，
+`cinemaback` 让返回键经 `HongguoTV.requestBack()` 走一遍真实的 app 代码，名字以 `tv` 或
+`radar` 开头的状态会带上电视页面才有的类名（`tv-shell`、`legacy-flex-gap` 等）。页面里的
+资源都是绝对路径，所以要本地 HTTP 服务，`file://` 打不开。每次用一个新的浏览器配置目录，
+否则量到的是缓存里的旧 `app.js`。Edge 必须用 PowerShell 的 `Start-Process -Wait` 启动版本号
+目录里的 `msedge.exe`（直接从 Git Bash 或 Python 调用会立刻返回、什么都不写）。
 
 校验下载回来的包（不依赖 apksigner / aapt / keytool）：
 
@@ -331,7 +346,13 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
   控制栏开着时返回 → 只收起控制栏、仍在全屏，屏幕干净时返回 → 退出全屏、焦点回侧边栏。
   云端三次：run 47549942620 测试沙箱缺 `clearTimeout` 失败；run 47550438193 打包
   OOM 失败；run 47551008953 通过。`verify_fork_apk.py` 全部通过，SHA-256 `30c871e2…`，
-  49,040,589 字节。**装机和真机走查还没做**（下载好时电视上正在播放）。
+  49,040,589 字节。2026-12-06 02:55（电视时间）覆盖安装，电视上安装文件的 SHA-256 与之一致，
+  启动后读到新代码都在（切集提示 30px、提示文字 18px）。随后的自动按键核对**作废**：装完
+  我直接开始按键，而对方正拿着遥控器试新版，两边各按各的混了约 45 秒。从对方真实的按键里
+  看到：按下/上切集时出现「第869集 · 共1000集」「第868集 · 共1000集」并自行消失；全屏且
+  屏幕干净时按返回，退出全屏、焦点回侧边栏。最后由对方自己按清单试过（榜单雷达的列和
+  表头、全屏时返回先收控制栏、切集提示），回复「都正常了」。第一批的上表 1、3 两项没有
+  单独确认。
 
 ## GitHub Actions 的已知坑（都踩过）
 
