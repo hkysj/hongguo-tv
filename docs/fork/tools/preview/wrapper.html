@@ -10,10 +10,11 @@
       focus=<n> focuses a row, focus2=<n> a second one a tick later),
     cinema (fullscreen layout with the episode hint and a notice), cinemaback (the back key
       through HongguoTV.requestBack()),
-    tvrail / rail (the menu rail with a 继续观看 card, measured; with walk=, focus starts on 我的),
+    tvrail / rail (the menu rail with a 继续观看 card, measured; with walk=, focus starts on 我的,
+      which opens 我的 the way the cursor does on the TV, and the keys are pressed from there),
     tvme / tvmeout / tvmeqr and the same without tv (the 我的 page, opened through the remote
       key door, logged in / logged out / logged out with the QR login offered, the account
-      status answered by a stand-in for the Go core).
+      status answered by the server's stand-in for the Go core).
     walk=up,right,ok,back presses those keys one after another through the real handlers
       (80ms apart) and logs where focus goes and which rail row is marked active.
   Any name that starts with tv or radar gets the classes compat.js and app.js put on a TV's page.
@@ -97,23 +98,6 @@ function railMetrics(d) {
   return 'sidebar ' + boxes(d, '.sidebar')[0] + ' | main ' + boxes(d, '.main-surface')[0] + ' | nav scroll ' + nav.scrollHeight + '/' + nav.clientHeight +
     String.fromCharCode(10) + boxes(d, '.side-nav > *, .watching-return-wrap').join(String.fromCharCode(10));
 }
-// The account status the Go core would serve; the static preview server has none.
-function accountStatus(kind) {
-  if (kind === 'me') return { logged_in: true, phase: 'phone', profile: { name: '红果用户', phone: '138****0000' }, sync: { state: 'idle', pending: 0 }, guest_history: { total: 11, available: 3 }, qr_login_available: false };
-  return { logged_in: false, phase: 'phone', profile: null, sync: { state: 'local' }, guest_history: { total: 0, available: 0 }, qr_login_available: kind === 'meqr' };
-}
-function stubAccount(d, kind) {
-  var w = d.defaultView;
-  if (w.__forkStub === kind) return;
-  w.__forkStub = kind;
-  var real = w.fetch.bind(w);
-  w.fetch = function (url, options) {
-    if (typeof url === 'string' && url.indexOf('/api/v1/account') === 0 && (!options || !options.method || options.method === 'GET')) {
-      return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ ok: true, data: accountStatus(kind) }); } });
-    }
-    return real(url, options);
-  };
-}
 // Press a list of keys one after another, 80ms apart, the way the Android shell does: arrows
 // and OK through HongguoTV.remoteKey, back through HongguoTV.requestBack.
 function walk(d, script, done) {
@@ -176,13 +160,13 @@ function apply() {
       } else if (debug) setTimeout(function () { document.getElementById('dbg').textContent = railMetrics(d); }, 150);
     }
   }
-  // 我的, opened the way the remote opens it, then a walk of the remote's keys. The stubbed
-  // account state arrives a moment later, as it does on the TV's first poll; the walk starts
-  // once the page shows the state that was asked for.
+  // 我的, opened the way the remote opens it (the cursor landing on its row opens it, OK
+  // goes into the page), then a walk of the remote's keys. The account status is the
+  // server's stand-in (preview_server.py, ACCOUNT); the walk starts once the page shows
+  // the state that was asked for.
   if (state.indexOf('tvme') === 0 || state.indexOf('me') === 0) {
     if (!(d.defaultView.HongguoTV && d.defaultView.HongguoTV.fork)) return;
     var kind = state.indexOf('meqr') >= 0 ? 'meqr' : state.indexOf('meout') >= 0 ? 'meout' : 'me';
-    stubAccount(d, kind);
     if (!window.meOpened) {
       window.meOpened = true;
       d.querySelector('.side-item[data-page="account"]').focus();
