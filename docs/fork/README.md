@@ -405,9 +405,15 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
   同一条命令是通的，run 47544686704、47551008953）。只读核对：仓库的 Actions 权限接口回
   `enabled: true`、`allowed_actions: all`，`release.yml` 的状态是 `active`，仓库未归档未停用，上游
   仓库正常，GitHub 状态页 Actions 正常、没有事故；账号的账单接口要 `user` 权限（gh 没有，没去要）。
-  设置里是开的而 GitHub 拒绝触发，社区里同类报告的结论都是 GitHub 那一侧的限制（防滥用标记），
-  改仓库设置、重开 workflow、重新 fork 都没用，要联系 GitHub Support 解除。**第三批因此还没有
-  安装包**；代码和测试都已推上去，限制解除后同一条命令即可构建。
+  自上次构建成功以来，`.github`、`scripts`、`android`、gradle、`go.mod` 下一个字都没改过。
+  设置里是开的而 GitHub 拒绝触发：GitHub 社区里 10 月底以来的同类报告（都是 fork 仓库）指向同一个机制
+  ——**GitHub 会自动停用 fork 仓库的 Actions**，仓库的 Actions 页面上有一条横幅「GitHub disabled workflows
+  on this forked repository to reduce the amount of compute that is wasted」；这个状态不反映在设置接口里，
+  `gh workflow enable`、改权限接口（回 204）都不起作用。解除办法是 Actions 页面上的「重新启用 workflows」
+  按钮，自己点；个别账号一开始没有这个按钮，要找 Support 开通，之后也能自己点（会再次被停用）。
+  **这个判断来自社区帖子的转述，横幅我本人没见过**，以仓库 Actions 页面实际显示的为准；个人账号没有
+  “账号级 Actions 设置”页（`github.com/settings/actions` 是 404，别去那里找）。
+  **第三批因此还没有安装包**；代码和测试都已推上去，解除后同一条命令即可构建。
 
 ## GitHub Actions 的已知坑（都踩过）
 
