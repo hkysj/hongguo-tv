@@ -400,6 +400,14 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
     擦掉（走出来的记录是 `rail none`），改成只加不擦；底部那一块第一版没真删掉——判断“空”的方法在真实
     页面里遇到换行文本节点就不成立（还占着 8px），改成按子元素个数判断。
   **电视上的实际效果还没看**，装好后由对方来试。
+- 2026-12-09 推送 `a9a78f0` / `ec4f6a8` 之后触发构建，GitHub 拒绝：`gh workflow run release.yml
+  --ref tv-ergonomics` 回 **HTTP 422「Actions has been disabled for this repository」**（12-05、12-06
+  同一条命令是通的，run 47544686704、47551008953）。只读核对：仓库的 Actions 权限接口回
+  `enabled: true`、`allowed_actions: all`，`release.yml` 的状态是 `active`，仓库未归档未停用，上游
+  仓库正常，GitHub 状态页 Actions 正常、没有事故；账号的账单接口要 `user` 权限（gh 没有，没去要）。
+  设置里是开的而 GitHub 拒绝触发，社区里同类报告的结论都是 GitHub 那一侧的限制（防滥用标记），
+  改仓库设置、重开 workflow、重新 fork 都没用，要联系 GitHub Support 解除。**第三批因此还没有
+  安装包**；代码和测试都已推上去，限制解除后同一条命令即可构建。
 
 ## GitHub Actions 的已知坑（都踩过）
 
