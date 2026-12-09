@@ -14,7 +14,8 @@
  *  - the menu rail is laid out the way Tencent Video TV lays it out: 我的 on top
  *    with the app's icon for an avatar, 搜索 and 历史 under it, a rule, then the
  *    channels, 继续观看 last. 设置 no longer has a row of its own; it is a button
- *    in the top corner of 我的;
+ *    in the top corner of 我的. The cursor selects in the rail as it does there: the
+ *    row it lands on is opened at once, and only the page beside it waits for OK;
  *  - a stylesheet: posters before search suggestions, no 打赏 / 应用 entries, and
  *    榜单雷达 tables that fit the screen with their head in place while the rows
  *    scroll.
@@ -33,9 +34,12 @@
   // Escape and Backspace are what a keyboard sends for the remote's back key.
   var DOM_BACK_KEYS = { 8: true, 27: true };
   var CONTROLS_BELOW_ACTIONS = ['danmaku', 'send-danmaku', 'fullscreen'];
-  // The rail is 120px wide, with rows 44px tall and 21px labels, as in the picture
-  // the owner approved. The "仅图标" setting keeps upstream's own 104px rail, so
-  // every rule for the wider one is scoped to the expanded mode.
+  // The rail is 120px wide, with rows 38px tall and 17px labels. The owner found the
+  // first rows, 44px with 21px labels, too large on the TV next to Tencent Video TV,
+  // whose rail was measured off a screenshot of the same TV: labels about 14px, rows
+  // 38px apart, text starting 32px from the left. The "仅图标" setting keeps
+  // upstream's own 104px rail, so every rule for the wider one is scoped to the
+  // expanded mode.
   var RAIL = 'html.is-fork-tv .app-shell:not(.sidebar-icons) ';
   var FORK_CSS = [
     '/* Personal fork: posters first on 找剧; the suggestions stay one stop away through the search box. */',
@@ -47,25 +51,26 @@
     'html.is-fork-tv .side-nav { position: relative; }',
     'html.is-fork-tv .fork-rail-divider { height: 1px; margin: 6px 12px; background: #3a3b45; }',
     'html.is-fork-tv .fork-rail-notice { position: absolute; top: 14px; right: 8px; margin: 0; }',
-    '/* Personal fork: 120px of rail with rows as tall as the picture has them. */',
-    RAIL + '.sidebar { flex-basis: 120px; padding-top: 12px; padding-right: 6px; padding-bottom: 10px; padding-left: 6px; }',
+    '/* Personal fork: 120px of rail. The first row stands 26px below the top of the screen; the owner found 12px too close. */',
+    RAIL + '.sidebar { flex-basis: 120px; padding-top: 20px; padding-right: 6px; padding-bottom: 10px; padding-left: 6px; }',
     RAIL + '.main-surface { width: calc(100% - 120px); }',
-    RAIL + '.side-nav { margin-top: 0; padding: 0 4px; gap: 0; }',
-    RAIL + '.side-item { gap: 0; height: 44px; min-height: 44px; padding-left: 15px; padding-right: 6px; border-radius: 22px; font-size: 21px; }',
+    // The nav scrolls on its own, so it cuts off whatever sticks out of it: without
+    // padding above the rows, the top of a focused first row's white ring was cut flat.
+    RAIL + '.side-nav { margin-top: 0; padding: 6px 4px; gap: 0; }',
+    RAIL + '.side-item { gap: 0; height: 38px; min-height: 38px; padding-left: 22px; padding-right: 6px; border-radius: 19px; font-size: 17px; }',
     RAIL + '.side-nav > .side-item + .side-item { margin-top: 6px; }',
     RAIL + '.side-icon { display: none; }',
     // Older WebViews (the TV among them) space flex children with margins instead of gap.
     RAIL + '.side-item > * + * { margin-left: 0; }',
-    // The avatar stands as tall as the text does; with it the row has as much room on the right as on the left.
-    RAIL + '.side-nav > .fork-rail-me > .side-icon { display: inline-block; flex: 0 0 24px; width: 24px; height: 24px; margin-right: 9px; }',
-    RAIL + '.side-nav > .fork-rail-iconed > .side-icon { display: inline-block; flex: 0 0 22px; width: 22px; height: 22px; margin-right: 8px; color: #a9aab5; }',
-    RAIL + '.side-nav > .fork-rail-divider { margin: 8px 14px 10px; }',
+    // The avatar stands a little taller than the text does, as Tencent Video TV's does; with it the row has as much room on the right as on the left.
+    RAIL + '.side-nav > .fork-rail-me > .side-icon { display: inline-block; flex: 0 0 22px; width: 22px; height: 22px; margin-right: 8px; }',
+    RAIL + '.side-nav > .fork-rail-iconed > .side-icon { display: inline-block; flex: 0 0 20px; width: 20px; height: 20px; margin-right: 8px; color: #a9aab5; }',
+    RAIL + '.side-nav > .fork-rail-divider { margin: 8px 14px 10px 22px; }',
     RAIL + '.side-item > .side-notification-dot { margin-left: auto; }',
-    RAIL + '.side-nav > .fork-rail-notice { top: 30px; right: 12px; }',
+    RAIL + '.side-nav > .fork-rail-notice { top: 41px; right: 12px; }',
     // 继续观看 stays the last thing in the rail, with nothing under it. With the block
     // that sat below it gone and the card's own frame dropped, the cover is nearly as
-    // large as the picture has it: the eight rows above and the cover fill the 540px
-    // of the screen with 14px to spare.
+    // large as the picture has it: the rows above leave it its place at the bottom.
     RAIL + '.watching-return-wrap { margin-top: 4px; padding-top: 6px; }',
     RAIL + '.watching-return { justify-content: center; padding: 0; border: 0; border-radius: 9px; background: none; }',
     RAIL + '.watching-return:focus:not(.pointer-focus-muted), ' + RAIL + '.watching-return.is-focused { background: none; }',
@@ -267,6 +272,33 @@
     mirrorNotice();
     onClassChange(document.getElementById('announcement-sidebar-badge'), mirrorNotice);
   }
+  // The cursor selects in the rail, the way it does in Tencent Video TV: up and down
+  // go from row to row, and the row the cursor lands on is opened then and there. Only
+  // the page beside the rail shows a cursor of its own and waits for OK. The app opens
+  // a page by the row's click, which also walks focus into that page; focus is put
+  // back on the row, so the cursor stays in the rail until right or OK is pressed.
+  // 继续观看 is not a page but the button that plays the last show, so nothing happens
+  // while the cursor rests on it. It all happens inside the one focus event, so no
+  // frame shows the cursor in the page on its way back to the row.
+  var railFollowing = false;
+  function followRow(row) {
+    if (railFollowing || !rail || !inside(row, rail.nav) || !row.getAttribute('data-page')) return;
+    // Behind a panel the app takes focus back into the panel; the row is not opened then.
+    if (api.state().modal) return;
+    // The row whose page is already showing has nothing to open.
+    if (row.classList.contains('is-active')) return;
+    railFollowing = true;
+    // Opening 找剧 makes the app focus its search box, which brings the TV keyboard up
+    // (see enterCatalogue below). Closed to focus while the page opens, it is passed
+    // over; the box is reached later, on purpose, from the rail.
+    var held = row === rail.search && searchInput && !searchInput.disabled;
+    if (held) searchInput.disabled = true;
+    try { row.click(); } finally {
+      if (held) searchInput.disabled = false;
+      railFollowing = false;
+      api.goFocus(row);
+    }
+  }
 
   // 我的: 设置 is a button in the page's top corner. It is reached from the top of
   // the cloud-sync card (up or right from 立即同步 / 合并登录前记录) and, when nobody is
@@ -397,11 +429,15 @@
   }
 
   root.addEventListener('focusin', function (event) {
-    if (event.target.classList && event.target.classList.contains('radar-row')) {
-      setTimeout(function () { keepRowBelowHead(event.target); }, 0);
+    var target = event.target;
+    if (!target || !target.classList) return;
+    // The row the cursor lands on in the rail is opened at once.
+    if (target.classList.contains('side-item')) followRow(target);
+    if (target.classList.contains('radar-row')) {
+      setTimeout(function () { keepRowBelowHead(target); }, 0);
       return;
     }
-    if (event.target !== searchInput) return;
+    if (target !== searchInput) return;
     var from = event.relatedTarget;
     // Entering 找剧 from the sidebar parks focus in the search box (app.js
     // firstContentFocus), which brings the TV keyboard up. Walked up to on purpose,

@@ -170,6 +170,19 @@ function railPage({ logged = true } = {}) {
     rows[page].item.classList.add('side-item-secondary');
   }
   const badge = element(doc, { className: 'side-notification-dot is-hidden', id: 'announcement-sidebar-badge', parent: rows.settings.item, attributes: { 'aria-hidden': 'true' } });
+  // What the app does with a row's click (app.js activatePage, then the click handler's
+  // goFocus(firstContentFocus())): the row becomes the active one, and focus walks into
+  // the page it opened, to the page's first element. On 找剧 that is the search box. A
+  // disabled element is passed over, as goFocus does.
+  const first = {}, openedWhile = [];
+  for (const name of Object.keys(rows)) {
+    first[name] = element(doc, name === 'search' ? { tagName: 'INPUT', id: 'search-input', parent: shell } : { className: 'page-first', parent: shell });
+    rows[name].item.addEventListener('click', function () {
+      Object.keys(rows).forEach(other => rows[other].item.classList.toggle('is-active', other === name));
+      openedWhile.push(first[name].disabled);
+      if (!first[name].disabled) first[name].focus();
+    });
+  }
   const accountPage = element(doc, { id: 'account-page', className: 'page-workspace', parent: shell });
   element(doc, { tagName: 'h1', parent: element(doc, { className: 'account-heading', parent: accountPage }) });
   const layout = element(doc, { className: 'account-layout', parent: accountPage });
@@ -186,7 +199,7 @@ function railPage({ logged = true } = {}) {
   for (const node of [phone, sendCode, login]) node.hidden = logged;
   logout.hidden = !logged;
   sync.disabled = imported.disabled = !logged;
-  return { doc, shell, sidebar, nav, sprite, bottom, badge, rows, accountPage, phone, sendCode, login, logout, sync, imported };
+  return { doc, shell, sidebar, nav, sprite, bottom, badge, rows, first, openedWhile, accountPage, phone, sendCode, login, logout, sync, imported };
 }
 // Runs fork-tv.js against a fake window and returns what it did.
 function loadFork(doc, state, exported = true, globals = {}) {
@@ -501,6 +514,102 @@ test('whatever flags 设置\'s row, an unread notice, flags 我的', () => {
   assert.ok(!dot.classList.contains('is-hidden'));
 });
 
+// The cursor selects in the rail, as it does in Tencent Video TV.
+const browsing = { mode: 'recommend', playbackPage: false, modal: false };
+// The cursor arrives on a row: the focus event the app's goFocus raises.
+const land = (f, row, from) => f.listeners.focusin.fn({ target: row, relatedTarget: from || null });
+test('the row the cursor lands on opens its page at once, and the cursor stays on the row', () => {
+  const page = railPage(), f = loadFork(page.doc, browsing);
+  const rank = page.rows.rank.item, fresh = page.rows.new.item;
+  page.first.recommend.focus();
+  rank.focus();
+  land(f, rank, page.first.recommend);
+  assert.equal(page.doc.clicks.length, 1, 'the row is clicked, which is how the app opens a page');
+  assert.equal(page.doc.clicks[0], rank);
+  assert.ok(rank.classList.contains('is-active'));
+  assert.ok(!page.rows.recommend.item.classList.contains('is-active'));
+  // The app has walked focus into the page (the fake app left it on the page's first
+  // element); it is put back on the row, so up and down go on from there.
+  assert.equal(page.doc.activeElement, rank);
+  assert.equal(f.did('goFocus').length, 1);
+  assert.equal(f.did('goFocus')[0][1], rank);
+  fresh.focus();
+  land(f, fresh, rank);
+  assert.equal(page.doc.clicks.length, 2);
+  assert.equal(page.doc.clicks[1], fresh);
+  assert.ok(fresh.classList.contains('is-active'));
+  assert.ok(!rank.classList.contains('is-active'));
+  assert.equal(page.doc.activeElement, fresh);
+  // The row whose page is already showing has nothing to open: coming back to it out
+  // of the page, or resting on it, clicks nothing.
+  land(f, fresh, page.first.new);
+  assert.equal(page.doc.clicks.length, 2);
+  assert.equal(f.did('goFocus').length, 2);
+  assert.equal(page.doc.activeElement, fresh);
+  assert.equal(f.did('app').length, 0, 'no key is involved, so the app is told nothing');
+});
+test('继续观看 is the button that plays the last show, not a page: the cursor may rest on it', () => {
+  const page = railPage(), f = loadFork(page.doc, browsing);
+  const play = element(page.doc, { className: 'watching-return', parent: page.doc.getElementById('watching-return-wrap') });
+  play.focus();
+  land(f, play, page.rows.follows.item);
+  assert.equal(page.doc.clicks.length, 0, 'nothing is opened, and nothing starts playing');
+  assert.equal(f.did('goFocus').length, 0);
+  assert.equal(page.doc.activeElement, play);
+});
+test('behind a panel, and for anything in the rail that is no page, nothing is opened', () => {
+  const page = railPage(), state = Object.assign({}, browsing), f = loadFork(page.doc, state);
+  state.modal = true;
+  page.rows.rank.item.focus();
+  land(f, page.rows.rank.item);
+  assert.equal(page.doc.clicks.length, 0, 'behind a panel the app takes focus back into the panel');
+  assert.equal(f.did('goFocus').length, 0);
+  assert.equal(page.doc.activeElement, page.rows.rank.item);
+  state.modal = false;
+  const shapeOnly = element(page.doc, { className: 'side-item', parent: page.nav });
+  shapeOnly.focus();
+  land(f, shapeOnly);
+  assert.equal(page.doc.clicks.length, 0, 'a row without a page');
+  assert.equal(page.doc.activeElement, shapeOnly);
+  // An event that is not about an element with classes.
+  f.listeners.focusin.fn({ target: page.doc, relatedTarget: null });
+  f.listeners.focusin.fn({ target: null, relatedTarget: null });
+});
+test('opening 找剧 from the rail keeps the TV keyboard down', () => {
+  const page = railPage(), f = loadFork(page.doc, browsing);
+  const search = page.rows.search.item, box = page.first.search;
+  search.focus();
+  land(f, search, page.rows.account.item);
+  assert.equal(page.doc.clicks[0], search);
+  assert.deepEqual(page.openedWhile, [true], 'the app finds the search box closed to focus while the page opens, and passes it over');
+  assert.equal(box.disabled, false, 'and it is open again afterwards');
+  assert.equal(page.doc.activeElement, search, 'the cursor is on the row, not in the box');
+  assert.equal(f.did('timeout').length, 0, 'so nothing is waiting to walk on into the posters');
+  // Walked up to on purpose from the row (right, or OK), the box is reached as before.
+  box.focus();
+  f.listeners.focusin.fn({ target: box, relatedTarget: search });
+  assert.equal(f.did('timeout').length, 1, 'and the move to the first poster is what the app schedules next');
+  // Every other row opens with nothing held.
+  page.rows.rank.item.focus();
+  land(f, page.rows.rank.item, search);
+  assert.deepEqual(page.openedWhile.slice(1), [false]);
+});
+test('a click the app fails on still leaves the cursor on the row, and the rail goes on selecting', () => {
+  const page = railPage(), f = loadFork(page.doc, browsing);
+  const rank = page.rows.rank.item;
+  rank.addEventListener('click', () => { throw new Error('the app failed'); });
+  rank.focus();
+  let failure = null;
+  try { land(f, rank, page.first.recommend); } catch (error) { failure = error; }
+  assert.equal(failure && failure.message, 'the app failed');
+  assert.equal(f.did('goFocus').length, 1, 'focus is still put back on the row');
+  assert.equal(page.doc.activeElement, rank);
+  page.rows.new.item.focus();
+  land(f, page.rows.new.item, rank);
+  assert.equal(page.doc.clicks.length, 2, 'the next row is opened as usual');
+  assert.equal(page.doc.activeElement, page.rows.new.item);
+});
+
 // 我的: 设置 is a button in the page's top corner.
 test('我的 gets a 设置 button that opens the settings page', () => {
   const page = railPage(), f = loadFork(page.doc, meIn);
@@ -644,6 +753,18 @@ test('the markup the rail and 我的 are built from is still what index.html and
   assert.match(app, /if \(Math\.abs\(y - currentY\) > 16\) return;/);
   assert.match(app, /if \(columnDelta > 8 && columnDelta < bestScore\)/);
   assert.ok(announcements.includes("if (badge) badge.classList.toggle('is-hidden', !value);"));
+  // Why the cursor can select in the rail: a row's click is what opens its page, and
+  // that click walks focus into the page, so the row has to be focused again afterwards.
+  assert.match(app, /item\.addEventListener\('click', function \(\) \{\s*activatePage\(item\);/);
+  assert.ok(app.includes('if (!restoring) goFocus(firstContentFocus());'));
+  // Up and down move from row to row; right is what enters the page.
+  assert.match(app, /if \(zone === 'sidebar'\) \{\s*if \(direction === 'up' \|\| direction === 'down'\) return moveWithinZone\(zone, current, direction\);\s*if \(direction === 'right'\) return firstContentFocus\(\);/);
+  // Why closing the search box to focus keeps the TV keyboard down when 找剧 opens from the
+  // rail: it is the page's first focus, goFocus passes a disabled element over, and the app
+  // never changes that flag itself (so it is the fork's to set back).
+  assert.ok(app.includes("if (pageMode() === 'search') return searchInput || document.querySelector('.search-submit');"));
+  assert.ok(app.includes('if (!element || element.disabled || !element.getClientRects().length) return;'));
+  assert.ok(!/searchInput\.disabled\s*=/.test(app));
 });
 
 test('the fork stylesheet hides what the owner asked to drop and widens the menu rail', () => {
@@ -657,14 +778,17 @@ test('the fork stylesheet hides what the owner asked to drop and widens the menu
     // The rail the way Tencent Video TV has it.
     'html.is-fork-tv .side-item[data-page="settings"], html.is-fork-tv .brand { display: none !important; }',
     'html.is-fork-tv .fork-rail-divider { height: 1px; margin: 6px 12px; background: #3a3b45; }',
-    'html.is-fork-tv .app-shell:not(.sidebar-icons) .sidebar { flex-basis: 120px; padding-top: 12px; padding-right: 6px; padding-bottom: 10px; padding-left: 6px; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .sidebar { flex-basis: 120px; padding-top: 20px; padding-right: 6px; padding-bottom: 10px; padding-left: 6px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .main-surface { width: calc(100% - 120px); }',
-    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-item { gap: 0; height: 44px; min-height: 44px; padding-left: 15px; padding-right: 6px; border-radius: 22px; font-size: 21px; }',
+    // The nav cuts off what sticks out of it: the padding above the rows is what keeps the first row's focus ring whole.
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav { margin-top: 0; padding: 6px 4px; gap: 0; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-item { gap: 0; height: 38px; min-height: 38px; padding-left: 22px; padding-right: 6px; border-radius: 19px; font-size: 17px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .side-item + .side-item { margin-top: 6px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-icon { display: none; }',
-    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-me > .side-icon { display: inline-block; flex: 0 0 24px; width: 24px; height: 24px; margin-right: 9px; }',
-    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-iconed > .side-icon { display: inline-block; flex: 0 0 22px; width: 22px; height: 22px; margin-right: 8px; color: #a9aab5; }',
-    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-divider { margin: 8px 14px 10px; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-me > .side-icon { display: inline-block; flex: 0 0 22px; width: 22px; height: 22px; margin-right: 8px; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-iconed > .side-icon { display: inline-block; flex: 0 0 20px; width: 20px; height: 20px; margin-right: 8px; color: #a9aab5; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-divider { margin: 8px 14px 10px 22px; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-notice { top: 41px; right: 12px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-item > .side-notification-dot { margin-left: auto; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .watching-return-poster { flex: 0 0 66px; width: 66px; height: 90px; border-radius: 9px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .watching-return-copy { flex: 0 0 1px; margin-left: 0; white-space: nowrap; overflow: hidden; opacity: 0; }',
@@ -700,6 +824,35 @@ test('the fork stylesheet hides what the owner asked to drop and widens the menu
   const rail = Number(css.match(/\.sidebar \{ flex-basis: (\d+)px;/)[1]);
   assert.equal(css.includes('.main-surface { width: calc(100% - ' + rail + 'px); }'), true);
   assert.equal(960 - rail, 840);
+});
+test('the rail fits the screen, with its first row clear of the top and its focus ring whole', () => {
+  const page = playbackPage(), f = loadFork(page.doc, playing);
+  const css = page.doc.head.appended[0].textContent;
+  const number = (pattern, what) => { const found = css.match(pattern); assert.ok(found, what); return Number(found[1]); };
+  const above = number(/\.sidebar \{ flex-basis: 120px; padding-top: (\d+)px;/, 'the sidebar\'s top padding');
+  const below = number(/\.sidebar \{ flex-basis: 120px; padding-top: \d+px; padding-right: 6px; padding-bottom: (\d+)px;/, 'the sidebar\'s bottom padding');
+  const navPadding = number(/\.side-nav \{ margin-top: 0; padding: (\d+)px 4px; gap: 0; \}/, 'the nav\'s padding');
+  const [rowHeight, paddingLeft, radius, fontSize] = css.match(/\.side-item \{ gap: 0; height: (\d+)px; min-height: \d+px; padding-left: (\d+)px; padding-right: 6px; border-radius: (\d+)px; font-size: (\d+)px; \}/).slice(1).map(Number);
+  const gap = number(/\.side-item \+ \.side-item \{ margin-top: (\d+)px; \}/, 'the gap between rows');
+  const rule = css.match(/\.fork-rail-divider \{ margin: (\d+)px 14px (\d+)px \d+px; \}/).slice(1).map(Number);
+  const cover = css.match(/\.watching-return-wrap \{ margin-top: (\d+)px; padding-top: (\d+)px; \}/).slice(1).map(Number);
+  const coverHeight = number(/\.watching-return-poster \{ flex: 0 0 66px; width: 66px; height: (\d+)px;/, 'the cover\'s height');
+  // The owner found 12px too close to the top on the TV.
+  const first = above + navPadding;
+  assert.ok(first >= 24, 'the first row stands this far below the top of the screen: ' + first);
+  // A focused row is drawn 2px outside itself (and scaled up a little): the nav, which
+  // scrolls on its own, cuts off whatever sticks out of it, so its padding has to be
+  // wider than that or the first row's white ring is cut flat along the top.
+  assert.ok(navPadding >= 3, 'the nav keeps room for the focus ring: ' + navPadding);
+  // Tencent Video TV's rail, measured off the TV: labels about 14px. Smaller than the 21px
+  // the owner found too large, and still above that.
+  assert.ok(fontSize < 21 && fontSize >= 15, 'the labels\' size: ' + fontSize);
+  assert.equal(radius, rowHeight / 2, 'a row is a pill');
+  // 我的, 搜索, 历史, the rule, then 推荐, 排行榜, 新剧, 收藏, 追更: eight rows, six gaps between
+  // neighbouring rows, and the cover of 继续观看 under them.
+  const end = first + 8 * rowHeight + 6 * gap + rule[0] + 1 + rule[1] + cover[0] + cover[1] + coverHeight;
+  assert.ok(end + below <= 540, 'the rows and the cover fit the screen: ' + (end + below));
+  assert.ok(paddingLeft >= 20, 'the labels start about as far from the left as Tencent Video TV\'s (32px): ' + paddingLeft);
 });
 test('a radar row that lands under the sticking head is scrolled out from under it', () => {
   const page = radarPage(), f = loadFork(page.doc, finding);
