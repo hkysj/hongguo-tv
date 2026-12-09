@@ -75,6 +75,15 @@
     // selected look (app.css has the focused rule last), which is right only where OK
     // is what opens a row. The two colours are upstream's own.
     RAIL + '.side-nav > .side-item.is-active.is-focused, ' + RAIL + '.side-nav > .side-item.is-active:focus:not(.pointer-focus-muted) { color: #f35d7b; background: rgba(243,93,123,.22); box-shadow: none; transform: none; }',
+    // The row of the page that is showing is marked two ways, as Tencent Video TV marks
+    // it. The owner found that, with the cursor going straight from the rail into the
+    // page and back, nothing showed which side it was on: the row looked the same
+    // whether the cursor was on it or out in the page. So the selected look is worn
+    // only while the cursor rests on that row in the rail; once it has gone into the
+    // page, where the page paints its own ring, the row keeps the selected colour on
+    // its word alone and loses the ground behind it. The colour is upstream's own
+    // (.side-item.is-active); only the ground goes, which is :focus that says so.
+    RAIL + '.side-nav > .side-item.is-active:not(:focus) { background: transparent; }',
     RAIL + '.side-icon { display: none; }',
     // Older WebViews (the TV among them) space flex children with margins instead of gap.
     RAIL + '.side-item > * + * { margin-left: 0; }',

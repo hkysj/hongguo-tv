@@ -1403,7 +1403,7 @@ test('the band and the row fit 我的, with room kept for a message and for 最�
   // A focused entry is drawn 5px outside itself (a 2px edge and a 3px ring): less than half of the way to its neighbour.
   assert.ok(tileGap >= 2 * 5, 'the entries keep room for the ring: ' + tileGap);
 });
-test('the row the cursor rests on wears the app\'s selected look, taken from upstream\'s own two rules', () => {
+test('the row the cursor rests on wears the app\'s selected look, taken from upstream\'s own two rules; once the cursor is out in the page, the word alone keeps the selected colour', () => {
   // Upstream paints the ring over the selected look: its rule for a focused row is the
   // later one, so it is the one that shows. In this rail the cursor rests on the page
   // that is showing, so the fork's rule (scoped to the rail, so the page is untouched)
@@ -1423,6 +1423,19 @@ test('the row the cursor rests on wears the app\'s selected look, taken from ups
   // other row of the rail never drops the ring.
   const dropped = css.split('\n').filter(line => line.includes('box-shadow: none'));
   for (const line of dropped) assert.ok(!/\.side-nav > \.side-item(?!\.is-active)[^{]*\{/.test(line), line);
+  // Two looks for the row of the page that is showing, as Tencent Video TV has it (the
+  // owner asked: nothing showed whether the cursor was in the rail or out in the page).
+  // What tells the two apart is :focus — every move of the cursor is a focus event — so
+  // the rule takes away only the ground behind the word: the colour and the weight stay
+  // upstream's (.side-item.is-active), and the rule above puts the ground back under the
+  // cursor. Nothing else in the stylesheet paints a ground on that row.
+  const away = RAIL + '.side-nav > .side-item.is-active:not(:focus) { background: transparent; }';
+  assert.ok(css.includes(away), away);
+  assert.ok(css.indexOf(away) > css.indexOf(rule), 'the look of a row the cursor has left is written after the look of one it rests on');
+  for (const line of css.split('\n')) {
+    if (!/\.side-nav > \.side-item\.is-active/.test(line) || line === rule || line === away) continue;
+    assert.ok(!/background/.test(line), line);
+  }
 });
 test('the rail fits the screen, with its first row clear of the top and its focus ring whole', () => {
   const page = playbackPage(), f = loadFork(page.doc, playing);
