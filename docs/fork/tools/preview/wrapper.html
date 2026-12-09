@@ -9,9 +9,17 @@
     radar, radar-growth, and the same with -plain (榜单雷达 filled with 100 rows;
       focus=<n> focuses a row, focus2=<n> a second one a tick later),
     cinema (fullscreen layout with the episode hint and a notice), cinemaback (the back key
-      through HongguoTV.requestBack()).
+      through HongguoTV.requestBack()),
+    tvrail / rail (the menu rail with a 继续观看 card, measured; with walk=, focus starts on 我的),
+    tvme / tvmeout / tvmeqr and the same without tv (the 我的 page, opened through the remote
+      key door, logged in / logged out / logged out with the QR login offered, the account
+      status answered by a stand-in for the Go core).
+    walk=up,right,ok,back presses those keys one after another through the real handlers
+      (80ms apart) and logs where focus goes and which rail row is marked active.
   Any name that starts with tv or radar gets the classes compat.js and app.js put on a TV's page.
-  debug=1 keeps the iframe at 960x540 and writes measurements into <pre id="dbg"> for --dump-dom.
+  debug=1 keeps the iframe at 960x540 and writes measurements into <pre id="dbg"> for --dump-dom;
+  with it, js=<expression> (wait=<ms>, 2500 by default) is evaluated in the page, d being its
+  document, and the result written there instead.
 --><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%%;background:#000}
 iframe{border:0;width:100%%;height:100%%}body[data-debug="1"] iframe{width:960px;height:540px}#dbg{position:fixed;left:0;top:0;z-index:9;margin:0;padding:4px;background:#000;color:#0f0;font:11px monospace;white-space:pre-wrap;max-height:100%%;overflow:hidden}</style></head><body data-debug="%(debug)s"><iframe id="f" src="/index.html"></iframe><pre id="dbg"></pre>
 <script>
@@ -73,10 +81,76 @@ function metrics(d, growth) {
     active: row && row.classList.contains('radar-row') ? {index: Array.prototype.indexOf.call(row.parentNode.children, row), box: box(row), width: Math.round(row.getBoundingClientRect().width), scrollWidth: row.scrollWidth, cells: cells(row)} : null
   }, null, 1);
 }
+// Positions of the elements a selector matches: box, and for a row the space left of its
+// first child and right of its last one. Written into this document for --dump-dom.
+function boxes(d, selector) {
+  function n(v) { return Math.round(v * 10) / 10; }
+  return Array.prototype.map.call(d.querySelectorAll(selector), function (el) {
+    var r = el.getBoundingClientRect(), kids = Array.prototype.filter.call(el.children, function (c) { return c.getBoundingClientRect().width > 0; });
+    var first = kids[0] && kids[0].getBoundingClientRect(), last = kids.length && kids[kids.length - 1].getBoundingClientRect();
+    return n(r.left) + ',' + n(r.top) + ' ' + n(r.width) + 'x' + n(r.height) + (first ? ' pad ' + n(first.left - r.left) + '/' + n(r.right - last.right) : '') + ' ' +
+      (el.getAttribute('data-page') || el.id || String(el.className).split(' ')[0] || el.tagName.toLowerCase());
+  });
+}
+function railMetrics(d) {
+  var nav = d.querySelector('.side-nav');
+  return 'sidebar ' + boxes(d, '.sidebar')[0] + ' | main ' + boxes(d, '.main-surface')[0] + ' | nav scroll ' + nav.scrollHeight + '/' + nav.clientHeight +
+    String.fromCharCode(10) + boxes(d, '.side-nav > *, .watching-return-wrap').join(String.fromCharCode(10));
+}
+// The account status the Go core would serve; the static preview server has none.
+function accountStatus(kind) {
+  if (kind === 'me') return { logged_in: true, phase: 'phone', profile: { name: '红果用户', phone: '138****0000' }, sync: { state: 'idle', pending: 0 }, guest_history: { total: 11, available: 3 }, qr_login_available: false };
+  return { logged_in: false, phase: 'phone', profile: null, sync: { state: 'local' }, guest_history: { total: 0, available: 0 }, qr_login_available: kind === 'meqr' };
+}
+function stubAccount(d, kind) {
+  var w = d.defaultView;
+  if (w.__forkStub === kind) return;
+  w.__forkStub = kind;
+  var real = w.fetch.bind(w);
+  w.fetch = function (url, options) {
+    if (typeof url === 'string' && url.indexOf('/api/v1/account') === 0 && (!options || !options.method || options.method === 'GET')) {
+      return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ ok: true, data: accountStatus(kind) }); } });
+    }
+    return real(url, options);
+  };
+}
+// Press a list of keys one after another, 80ms apart, the way the Android shell does: arrows
+// and OK through HongguoTV.remoteKey, back through HongguoTV.requestBack.
+function walk(d, script, done) {
+  var w = d.defaultView, steps = script ? script.split(',') : [], log = [], codes = { up: 19, down: 20, left: 21, right: 22 };
+  function snap(step, value) {
+    var a = d.activeElement, active = d.querySelector('.side-item.is-active');
+    var name = a ? (a.id || a.getAttribute('data-page') || a.getAttribute('data-action') || String(a.className).split(' ')[0] || a.tagName) : 'none';
+    log.push(step + ' -> ' + value + ' | focus ' + name + ' | mode ' + d.querySelector('.app-shell').dataset.mode + ' | rail ' + (active ? active.getAttribute('data-page') : 'none'));
+    if (debug) document.getElementById('dbg').textContent = log.join(String.fromCharCode(10));
+  }
+  (function next() {
+    if (!steps.length) { if (debug) setTimeout(function () { done(log); }, 120); return; }
+    var step = steps.shift(), value;
+    if (step === 'ok') value = w.HongguoTV.remoteKey(23);
+    else if (step === 'back') value = w.HongguoTV.requestBack();
+    else value = w.HongguoTV.remoteKey(codes[step]);
+    setTimeout(function () { snap(step, value); next(); }, 80);
+  })();
+}
+function accountMetrics(d) {
+  return boxes(d, '#account-page, #fork-account-settings, .account-layout, #account-page > .account-heading, .account-layout > *, #account-profile, #account-profile > *, .account-sync-card > *, .account-sync-card .account-history-import > *').join(String.fromCharCode(10)) +
+    String.fromCharCode(10) + 'account page scroll ' + d.getElementById('account-page').scrollHeight + '/' + d.getElementById('account-page').clientHeight;
+}
 // The page re-renders its sidebar on its own timers, so keep re-applying.
 function apply() {
   var d = document.getElementById('f').contentDocument;
   if (!d || !d.querySelector('.app-shell')) return;
+  // js=<expression> (with debug): evaluates it in the page once it has settled, wait=
+  // milliseconds in (2500 by default), with d standing for its document, and writes the
+  // result into <pre id="dbg"> — for measurements none of the states makes.
+  if (params.js && debug && !window.jsDone) {
+    window.jsDone = true;
+    setTimeout(function () {
+      try { document.getElementById('dbg').textContent = String(new Function('d', 'return (' + params.js + ');')(d)); }
+      catch (error) { document.getElementById('dbg').textContent = 'js error: ' + error; }
+    }, params.wait ? Number(params.wait) : 2500);
+  }
   // "tv*" and radar states stand in for the TV: the classes compat.js and app.js put on its page.
   if (state.indexOf('tv') === 0 || state.indexOf('radar') === 0) ['tv-shell', 'legacy-flex-gap', 'legacy-aspect', 'android-shell', 'native-playback'].forEach(function (c) { d.documentElement.classList.add(c); });
   var plain = state === 'plain' || state.slice(-6) === '-plain';
@@ -84,12 +158,47 @@ function apply() {
     d.documentElement.classList.remove('is-fork-tv');
     Array.prototype.forEach.call(d.querySelectorAll('style'), function (sheet) { if (sheet.textContent.indexOf('Personal fork') >= 0) sheet.remove(); });
   }
-  if (state === 'watching' || state === 'watchfocus' || state === 'tvwatch') {
+  if (state === 'watching' || state === 'watchfocus' || state === 'tvwatch' || state === 'tvrail' || state === 'rail') {
     d.getElementById('watching-return-wrap').classList.remove('is-hidden');
     d.getElementById('watching-return-title').textContent = '\u65e0\u9650\u767d\u7ca5\uff0c\u77f4\u53ef\u662f\u5fe0\u81e3\u554a';
     d.getElementById('watching-return-meta').textContent = '\u7b2c 12 \u96c6 \u00b7 3 \u5206\u949c\u524d';
     d.querySelector('.app-shell').classList.add('has-watching-return');
     if (state === 'watchfocus' && d.activeElement !== d.getElementById('watching-return')) d.getElementById('watching-return').focus();
+  }
+  if ((state === 'tvrail' || state === 'rail') && !(d.defaultView.HongguoTV && d.defaultView.HongguoTV.fork)) return;
+  if (state === 'tvrail' || state === 'rail') {
+    if (!window.railDone) {
+      window.railDone = true;
+      // With walk=, focus starts on 我的 and the remote's keys are pressed one after another.
+      if (params.walk) {
+        d.querySelector('.side-item[data-page="account"]').focus();
+        setTimeout(function () { walk(d, params.walk, function (log) { document.getElementById('dbg').textContent = log.join(String.fromCharCode(10)); }); }, 150);
+      } else if (debug) setTimeout(function () { document.getElementById('dbg').textContent = railMetrics(d); }, 150);
+    }
+  }
+  // 我的, opened the way the remote opens it, then a walk of the remote's keys. The stubbed
+  // account state arrives a moment later, as it does on the TV's first poll; the walk starts
+  // once the page shows the state that was asked for.
+  if (state.indexOf('tvme') === 0 || state.indexOf('me') === 0) {
+    if (!(d.defaultView.HongguoTV && d.defaultView.HongguoTV.fork)) return;
+    var kind = state.indexOf('meqr') >= 0 ? 'meqr' : state.indexOf('meout') >= 0 ? 'meout' : 'me';
+    stubAccount(d, kind);
+    if (!window.meOpened) {
+      window.meOpened = true;
+      d.querySelector('.side-item[data-page="account"]').focus();
+      d.defaultView.HongguoTV.remoteKey(23);
+      (function ready() {
+        var loggedIn = !d.getElementById('account-profile').classList.contains('is-hidden');
+        // 16 = DOCUMENT_POSITION_CONTAINED_BY: the app leaves focus on the rail while the account is loading.
+        var page = d.getElementById('account-page');
+        if (loggedIn !== (kind === 'me') || d.getElementById('account-message').textContent || !(page.compareDocumentPosition(d.activeElement) & 16)) { setTimeout(ready, 50); return; }
+        setTimeout(function () {
+          walk(d, params.walk, function (log) {
+            if (debug) document.getElementById('dbg').textContent = log.concat(accountMetrics(d)).join(String.fromCharCode(10));
+          });
+        }, 150);
+      })();
+    }
   }
   if (state === 'focus') {
     Array.prototype.forEach.call(d.querySelectorAll('.side-item'), function (item) { item.classList.remove('is-focused'); });

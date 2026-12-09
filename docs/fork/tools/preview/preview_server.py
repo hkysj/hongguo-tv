@@ -11,6 +11,7 @@ Usage:  python -I preview_server.py <ui-dir>        (prints PORT=<n>, serves for
 import functools
 import json
 import sys
+import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -25,7 +26,7 @@ class Handler(SimpleHTTPRequestHandler):
             for part in self.path.split("?")[-1].split("&"):
                 key, _, value = part.partition("=")
                 if value:
-                    options[key] = int(value) if value.isdigit() else value
+                    options[key] = int(value) if value.isdigit() else urllib.parse.unquote_plus(value)
             template = (HERE / "wrapper.html").read_text(encoding="utf-8")
             filled = template % {"params": json.dumps(options), "debug": options["debug"]}
             body = filled.encode("utf-8")
