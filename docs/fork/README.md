@@ -423,7 +423,9 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
   `SHA256SUMS.txt` 一致。另外用 Python 的 `zipfile` 直接查过包：三种 ABI 的 `libhongguotv.so`
   里都有 `fork-rail-divider`、`fork-account-settings`、`icon-fork-avatar`、`flex-basis: 120px`，
   没有旧的 `flex-basis: 108px`——新代码确实打进了包。APK 在 `D:\hkysj-forks\builds\7678728\`。
-  **还没装到电视**，装之前先问对方。
+  2026-12-09 19:00:16（电视时间）对方说「安装」后 `adb install -r -t` 覆盖安装成功，电视上安装文件的
+  SHA-256 与校验值一致（`d13cfd0a…`）。安装时电视前台是别的 app；定制版没有被启动，也没有注入
+  任何按键，留给对方自己试。**电视上的效果待对方确认**，确认后把 `tv-ergonomics` 并入 `main`。
 
 ## GitHub Actions 的已知坑（都踩过）
 
