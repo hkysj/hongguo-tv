@@ -298,6 +298,10 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
 下一批（计划中）：腾讯视频 TV 那样的首页——顶部导航、大海报、横向海报行。效果图
 （`home-v1`）已出，等对方反馈，定了再做。
 
+对方还想改「我的」页（2026-12-09 晚提出，排在上面那件的前后由对方定）：现在这一页是左右两块面板
+（账号信息：登录 / 退出；云同步），想把云同步做成一个大图标放在账号信息面板下面，让这一页像腾讯视频的
+「我的」那样由三部分组成。先要一张腾讯视频「我的」页在电视上的截图当参考，再出效果图给对方看。
+
 ## 签名密钥
 
 - 权威副本：`D:\hkysj-forks\secrets\hongguo-signing-key\`（在仓库之外，附带 README）
@@ -490,9 +494,10 @@ gh workflow disable signing-bootstrap.yml -R hkysj/hongguo-tv
     `rocks.aston.hongguotv.mpv.fork`、应用名「红果短剧 · 定制版」、v1 / v2 签名都是本 fork 密钥、不含上游作者
     证书、图标为蓝色、包大小和版本与云端记录一致；SHA-256 `61a7e66d…` 与 `SHA256SUMS.txt` 一致。三种 ABI 的
     `libhongguotv.so` 里都有 `font-size: 17px`、`height: 38px`、`padding: 6px 4px`、`followRow`，没有旧的
-    `height: 44px` / `padding: 0 4px`。APK 在 `D:\hkysj-forks\builds\de9f4da\`。**还没装**：装之前要对方点头
-    （覆盖安装会把正开着的定制版关掉）。
-  **电视上的实际效果还没看**，装好后由对方来试。
+    `height: 44px` / `padding: 0 4px`。APK 在 `D:\hkysj-forks\builds\de9f4da\`。2026-12-09 20:14:17（电视时间）
+    对方说「赶紧安装」后 `adb install -r -t` 覆盖安装成功（`Success`），电视上安装文件的 SHA-256 读回来是
+    `61a7e66d…`，与校验值一致；安装时电视前台是腾讯视频，定制版没有被启动，也没有注入任何按键。
+  **电视上的实际效果待对方看**，看过之后再把 `tv-ergonomics` 并入 `main`。
 
 ## GitHub Actions 的已知坑（都踩过）
 
