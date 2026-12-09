@@ -592,6 +592,19 @@ gh workflow disable signing-bootstrap.yml -R hkysj/hongguo-tv
     把 `#account-profile` 的 `is-hidden` 加上、在微任务里立刻读：账号块、云同步卡片、合并框里的子元素顺序和
     `index.html` 一致；去掉类名后又都回到横带里。
   - 预览工具：`accountMetrics` 多量横带和入口行的元素；`walk` 的日志里入口带 `(entry)`。
+  - 云端：推送前查过 workflow 状态（只有 Release APK 是开的，这次推送没有带起任何自动运行）。触发一次就成功：
+    run 48329715962，提交 `9cef485`（代码在 `4484035`），14:54:58–14:59:40 UTC；Go 和 JavaScript 测试通过
+    （Node 测试 1143 条全过，比第五批多 12 条）。artifact `fork-apk-v0.2.188-9cef485`（保留到 2026-12-23）。
+    `fetch_artifact.py --jobs=10` 约 2.5 分钟取回 MPV 包（49,077,178 字节，CRC 通过），`verify_fork_apk.py`
+    **全部通过**（`FAILURES: []`）：包名 `rocks.aston.hongguotv.mpv.fork`、签名是本 fork 密钥、不含上游作者证书、
+    大小和版本与云端记录一致；SHA-256 `06455a69…` 与 `SHA256SUMS.txt` 一致。三种 ABI 的 `libhongguotv.so` 里都有
+    `fork-me-band`、`fork-me-tile`、`answerMeKey`、`landMe` 和齿轮路径里的 `A9.00 9.00`。APK 在
+    `D:\hkysj-forks\builds\9cef485\`。
+  - 2026-12-09 23:04:24（电视时间）安装。对方事先说过这一批后面不用再介入（“后续不需要我介入了把，你会直接
+    修改提交推送发版安装收尾吧”），所以没有再问，直接 `adb install -r -t`（`Success`）；电视上安装文件的 SHA-256
+    读回来是 `06455a69…`，与校验值一致。安装时电视前台是爱奇艺（`app.orchard.tv`），定制版在后台，装完没有被
+    启动，也没有注入任何按键。**电视上的实际效果待对方看**：进「我的」应当是新布局（横带 + 四个入口，「设置」在
+    第一位），光标落在「设置」上；未登录的样子不变。看过之后再把 `tv-ergonomics` 并入 `main`。
 
 ## GitHub Actions 的已知坑（都踩过）
 
