@@ -181,7 +181,8 @@ adb uninstall rocks.aston.hongguotv.mpv.fork                # 不想要了就卸
 79 MB）。产物服务器支持 HTTP Range，所以可以只取需要的成员并用多连接分段下载，实测
 能快到 4 倍左右（约 150 KB/s）：用 `docs/fork/tools/fetch_artifact.py`
 （`python -I docs/fork/tools/fetch_artifact.py hkysj/hongguo-tv <run-id> <artifact名> <输出目录> "hongguo-tv-fork-mpv-*.apk,SHA256SUMS.txt,apk-verification.json,BUILD-INFO.txt"`，
-每个成员下载后都会对照 zip 自带的 CRC）。
+每个成员下载后都会对照 zip 自带的 CRC。连接数用 `--jobs=10` 这种写法，**要带等号**：写成
+`--jobs 10` 时那个数字被当成多余的参数，脚本只打印用法就退出）。
 拿回后务必对照 `SHA256SUMS.txt` 校验。
 
 真机上按键、截图走 `docs/fork/tools/tv_drive.py`（`key:DOWN@3 shot:名字 focus`
@@ -482,6 +483,15 @@ gh workflow disable signing-bootstrap.yml -R hkysj/hongguo-tv
     各留 6px，第一行选中时白框四角完整（改前改后各截了一张对照）。
   - 预览环境顺手修了一处（`b2b0910`）：「我的」页的模拟账号数据原先是在页面里用脚本伪造的，机器一忙就
     赶不上程序启动时的第一次查询；改成由预览服务器直接应答。
+  - 云端：推送前查过 workflow 状态（四条仍是停用，这次推送没有带起任何自动运行）。run 48294530895，提交
+    `de9f4da`（代码在 `a24dec8`），11:45:00–11:49:27 UTC，约 4.5 分钟，Node 测试那一步通过；artifact
+    `fork-apk-v0.2.188-de9f4da`（78,952,560 字节，保留到 2026-12-23）。`fetch_artifact.py --jobs=10` 约 3 分钟
+    取回 MPV 包（49,052,076 字节，CRC 通过），`verify_fork_apk.py` **全部通过**（`FAILURES: []`）：包名
+    `rocks.aston.hongguotv.mpv.fork`、应用名「红果短剧 · 定制版」、v1 / v2 签名都是本 fork 密钥、不含上游作者
+    证书、图标为蓝色、包大小和版本与云端记录一致；SHA-256 `61a7e66d…` 与 `SHA256SUMS.txt` 一致。三种 ABI 的
+    `libhongguotv.so` 里都有 `font-size: 17px`、`height: 38px`、`padding: 6px 4px`、`followRow`，没有旧的
+    `height: 44px` / `padding: 0 4px`。APK 在 `D:\hkysj-forks\builds\de9f4da\`。**还没装**：装之前要对方点头
+    （覆盖安装会把正开着的定制版关掉）。
   **电视上的实际效果还没看**，装好后由对方来试。
 
 ## GitHub Actions 的已知坑（都踩过）
