@@ -10,11 +10,13 @@
       focus=<n> focuses a row, focus2=<n> a second one a tick later),
     cinema (fullscreen layout with the episode hint and a notice), cinemaback (the back key
       through HongguoTV.requestBack()),
-    tvrail / rail (the menu rail with a 继续观看 card, measured; with walk=, focus starts on 我的,
-      which opens 我的 the way the cursor does on the TV, and the keys are pressed from there),
-    tvme / tvmeout / tvmeqr and the same without tv (the 我的 page, opened through the remote
-      key door, logged in / logged out / logged out with the QR login offered, the account
-      status answered by the server's stand-in for the Go core).
+    tvrail / rail (the menu rail with a 继续观看 card, measured; with walk=, up is pressed
+      three times first, taking the cursor from 推荐 to 我的 the way it goes on the TV, each
+      page opening on the way, and the keys are pressed from there),
+    tvme / tvmeout / tvmeqr and the same without tv (the 我的 page, opened by its row's click,
+      which is what the remote's cursor landing on the row does; logged in / logged out /
+      logged out with the QR login offered, the account status answered by the server's
+      stand-in for the Go core).
     walk=up,right,ok,back presses those keys one after another through the real handlers
       (80ms apart) and logs where focus goes and which rail row is marked active.
   Any name that starts with tv or radar gets the classes compat.js and app.js put on a TV's page.
@@ -153,24 +155,24 @@ function apply() {
   if (state === 'tvrail' || state === 'rail') {
     if (!window.railDone) {
       window.railDone = true;
-      // With walk=, focus starts on 我的 and the remote's keys are pressed one after another.
+      // With walk=, the cursor starts on 我的: up three times takes it there from 推荐,
+      // the way the TV takes it (a row is opened only when a key moves the cursor to it;
+      // focus put on a row by hand opens nothing and goes back to the active row).
       if (params.walk) {
-        d.querySelector('.side-item[data-page="account"]').focus();
-        setTimeout(function () { walk(d, params.walk, function (log) { document.getElementById('dbg').textContent = log.join(String.fromCharCode(10)); }); }, 150);
+        setTimeout(function () { walk(d, 'up,up,up,' + params.walk, function (log) { document.getElementById('dbg').textContent = log.join(String.fromCharCode(10)); }); }, 150);
       } else if (debug) setTimeout(function () { document.getElementById('dbg').textContent = railMetrics(d); }, 150);
     }
   }
-  // 我的, opened the way the remote opens it (the cursor landing on its row opens it, OK
-  // goes into the page), then a walk of the remote's keys. The account status is the
-  // server's stand-in (preview_server.py, ACCOUNT); the walk starts once the page shows
-  // the state that was asked for.
+  // 我的, opened by its row's click (what the remote's cursor landing on the row does, and
+  // what OK on it does), which walks focus into the page; then a walk of the remote's keys.
+  // The account status is the server's stand-in (preview_server.py, ACCOUNT); the walk
+  // starts once the page shows the state that was asked for.
   if (state.indexOf('tvme') === 0 || state.indexOf('me') === 0) {
     if (!(d.defaultView.HongguoTV && d.defaultView.HongguoTV.fork)) return;
     var kind = state.indexOf('meqr') >= 0 ? 'meqr' : state.indexOf('meout') >= 0 ? 'meout' : 'me';
     if (!window.meOpened) {
       window.meOpened = true;
-      d.querySelector('.side-item[data-page="account"]').focus();
-      d.defaultView.HongguoTV.remoteKey(23);
+      d.querySelector('.side-item[data-page="account"]').click();
       (function ready() {
         var loggedIn = !d.getElementById('account-profile').classList.contains('is-hidden');
         // 16 = DOCUMENT_POSITION_CONTAINED_BY: the app leaves focus on the rail while the account is loading.

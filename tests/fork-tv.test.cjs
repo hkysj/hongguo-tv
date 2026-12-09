@@ -7,6 +7,8 @@ const source = read('../core/cmd/hongguotv/ui/fork-tv.js');
 const app = read('../core/cmd/hongguotv/ui/app.js');
 const html = read('../core/cmd/hongguotv/ui/index.html');
 const announcements = read('../core/cmd/hongguotv/ui/announcements.js');
+const appCss = read('../core/cmd/hongguotv/ui/app.css');
+const shell = read('../android/app/src/main/java/rocks/aston/hongguotv/MainActivity.java');
 
 // A page with just enough of index.html for fork-tv.js: the playback control bar,
 // the action column beside the video, the 找剧 page, one 榜单雷达 table and, with
@@ -212,7 +214,8 @@ function loadFork(doc, state, exported = true, globals = {}) {
   };
   const context = vm.createContext(Object.assign({
     HongguoTV: {
-      remoteKey: (code, repeat) => { calls.push(['app', code, repeat]); return 'app'; },
+      // The app's key door. appKey is what the test has the app do with the key, inside the door.
+      remoteKey: (code, repeat) => { calls.push(['app', code, repeat]); if (globals.appKey) globals.appKey(code, repeat); return 'app'; },
       requestBack: () => { calls.push(['appBack']); return 'app'; },
       fork
     },
@@ -330,7 +333,9 @@ test('keys pressed on the video or on the action column itself are not touched',
 test('both key doors are watched before the app: the remoteKey bridge and a capturing window listener', () => {
   const page = playbackPage(), f = loadFork(page.doc, playing);
   assert.equal(f.listeners.keydown.capture, true);
-  assert.equal(f.listeners.focusin.capture, true);
+  // Focus is watched after the app instead: its own listener paints the element it was
+  // given, and what the fork does about a rail row is to be the last word on the cursor.
+  assert.equal(f.listeners.focusin.capture, undefined);
   page.bar.fullscreen.focus();
   const event = f.keydown(39);
   assert.equal(event.prevented, true);
@@ -514,72 +519,123 @@ test('whatever flags 设置\'s row, an unread notice, flags 我的', () => {
   assert.ok(!dot.classList.contains('is-hidden'));
 });
 
-// The cursor selects in the rail, as it does in Tencent Video TV.
+// The cursor selects in the rail, as it does in Tencent Video TV, when up or down from
+// the remote moves it. The keys are pressed the way the Android shell delivers them,
+// through the bridge, and the fake app does inside that door what its handleKey does in
+// the rail (moveWithinZone, then goFocus, whose focus event is raised at once): the
+// cursor goes to the next row. last, when given, is what follows the rows: 继续观看.
 const browsing = { mode: 'recommend', playbackPage: false, modal: false };
 // The cursor arrives on a row: the focus event the app's goFocus raises.
 const land = (f, row, from) => f.listeners.focusin.fn({ target: row, relatedTarget: from || null });
-test('the row the cursor lands on opens its page at once, and the cursor stays on the row', () => {
-  const page = railPage(), f = loadFork(page.doc, browsing);
-  const rank = page.rows.rank.item, fresh = page.rows.new.item;
-  page.first.recommend.focus();
-  rank.focus();
-  land(f, rank, page.first.recommend);
+function railRemote(page, state = browsing, last) {
+  const h = { f: null };
+  h.f = loadFork(page.doc, state, true, {
+    appKey: code => {
+      const rows = ['account', 'search', 'history', 'recommend', 'rank', 'new', 'favorites', 'follows'].map(name => page.rows[name].item).concat(last || []);
+      const at = rows.indexOf(page.doc.activeElement);
+      const row = at < 0 || (code !== 19 && code !== 20) ? null : rows[at + (code === 19 ? -1 : 1)];
+      if (!row) return;
+      row.focus();
+      land(h.f, row, rows[at]);
+    }
+  });
+  // Up and down as the remote sends them, once each.
+  h.up = () => h.f.bridge(19, false);
+  h.down = () => h.f.bridge(20, false);
+  return h;
+}
+// goFocus was called with these elements, in this order. They are elements, which cannot
+// go through JSON, so the runner's deepEqual cannot be used on them.
+function focusedOn(f, targets) {
+  const calls = f.did('goFocus');
+  assert.equal(calls.length, targets.length, 'goFocus was called ' + targets.length + ' time(s)');
+  targets.forEach((target, i) => assert.equal(calls[i][1], target, 'goFocus call ' + (i + 1)));
+}
+test('the row up or down moves the cursor to opens its page at once, and the cursor stays on the row', () => {
+  const page = railPage(), r = railRemote(page), f = r.f;
+  const rank = page.rows.rank.item, fresh = page.rows.new.item, shown = page.rows.recommend.item;
+  shown.focus();
+  r.down();
   assert.equal(page.doc.clicks.length, 1, 'the row is clicked, which is how the app opens a page');
   assert.equal(page.doc.clicks[0], rank);
   assert.ok(rank.classList.contains('is-active'));
-  assert.ok(!page.rows.recommend.item.classList.contains('is-active'));
+  assert.ok(!shown.classList.contains('is-active'));
   // The app has walked focus into the page (the fake app left it on the page's first
   // element); it is put back on the row, so up and down go on from there.
   assert.equal(page.doc.activeElement, rank);
-  assert.equal(f.did('goFocus').length, 1);
-  assert.equal(f.did('goFocus')[0][1], rank);
-  fresh.focus();
-  land(f, fresh, rank);
+  focusedOn(f, [rank]);
+  r.down();
   assert.equal(page.doc.clicks.length, 2);
   assert.equal(page.doc.clicks[1], fresh);
   assert.ok(fresh.classList.contains('is-active'));
   assert.ok(!rank.classList.contains('is-active'));
   assert.equal(page.doc.activeElement, fresh);
+  r.up();
+  assert.equal(page.doc.clicks[2], rank, 'up goes back the other way');
+  assert.equal(page.doc.activeElement, rank);
+  focusedOn(f, [rank, fresh, rank]);
   // The row whose page is already showing has nothing to open: coming back to it out
   // of the page, or resting on it, clicks nothing.
-  land(f, fresh, page.first.new);
-  assert.equal(page.doc.clicks.length, 2);
-  assert.equal(f.did('goFocus').length, 2);
-  assert.equal(page.doc.activeElement, fresh);
-  assert.equal(f.did('app').length, 0, 'no key is involved, so the app is told nothing');
+  land(f, rank, page.first.rank);
+  assert.equal(page.doc.clicks.length, 3);
+  assert.equal(f.did('goFocus').length, 3);
+  assert.equal(page.doc.activeElement, rank);
+  // Nothing was answered here: every key went on to the app, with the app's own return value.
+  assert.deepEqual(f.did('app'), [['app', 20, false], ['app', 20, false], ['app', 19, false]]);
 });
 test('继续观看 is the button that plays the last show, not a page: the cursor may rest on it', () => {
-  const page = railPage(), f = loadFork(page.doc, browsing);
-  const play = element(page.doc, { className: 'watching-return', parent: page.doc.getElementById('watching-return-wrap') });
-  play.focus();
-  land(f, play, page.rows.follows.item);
-  assert.equal(page.doc.clicks.length, 0, 'nothing is opened, and nothing starts playing');
-  assert.equal(f.did('goFocus').length, 0);
+  const page = railPage(), play = element(page.doc, { className: 'watching-return', parent: page.doc.getElementById('watching-return-wrap') });
+  const r = railRemote(page, browsing, [play]), f = r.f;
+  // 追更 is the page that is showing, so its row is where the cursor comes from.
+  page.rows.recommend.item.classList.remove('is-active');
+  page.rows.follows.item.classList.add('is-active');
+  page.rows.follows.item.focus();
+  r.down();
   assert.equal(page.doc.activeElement, play);
+  assert.equal(page.doc.clicks.length, 0, 'nothing is opened, and nothing starts playing');
+  assert.equal(f.did('goFocus').length, 0, 'and the cursor is not taken off it either');
+  // Up from it is back among the rows, on the one whose page is already showing.
+  r.up();
+  assert.equal(page.doc.activeElement, page.rows.follows.item);
+  assert.equal(page.doc.clicks.length, 0);
 });
-test('behind a panel, and for anything in the rail that is no page, nothing is opened', () => {
-  const page = railPage(), state = Object.assign({}, browsing), f = loadFork(page.doc, state);
+test('behind a panel nothing is opened and nothing is moved; a row without a page, or one the app has taken focus off, is left alone', () => {
+  const page = railPage(), state = Object.assign({}, browsing), r = railRemote(page, state), f = r.f;
+  const rank = page.rows.rank.item;
   state.modal = true;
-  page.rows.rank.item.focus();
-  land(f, page.rows.rank.item);
+  page.rows.recommend.item.focus();
+  r.down();
   assert.equal(page.doc.clicks.length, 0, 'behind a panel the app takes focus back into the panel');
   assert.equal(f.did('goFocus').length, 0);
-  assert.equal(page.doc.activeElement, page.rows.rank.item);
+  assert.equal(page.doc.activeElement, rank, 'what the panel does with focus is the app\'s');
+  // The same for focus that no key asked for.
+  rank.focus();
+  land(f, rank);
+  assert.equal(page.doc.clicks.length, 0);
+  assert.equal(f.did('goFocus').length, 0);
   state.modal = false;
   const shapeOnly = element(page.doc, { className: 'side-item', parent: page.nav });
   shapeOnly.focus();
   land(f, shapeOnly);
   assert.equal(page.doc.clicks.length, 0, 'a row without a page');
+  assert.equal(f.did('goFocus').length, 0);
   assert.equal(page.doc.activeElement, shapeOnly);
+  // The app's own focus listener runs first: having taken focus elsewhere, the row is not its business any more.
+  rank.focus();
+  page.first.rank.focus();
+  land(f, rank);
+  assert.equal(page.doc.clicks.length, 0);
+  assert.equal(f.did('goFocus').length, 0);
+  assert.equal(page.doc.activeElement, page.first.rank);
   // An event that is not about an element with classes.
   f.listeners.focusin.fn({ target: page.doc, relatedTarget: null });
   f.listeners.focusin.fn({ target: null, relatedTarget: null });
 });
 test('opening 找剧 from the rail keeps the TV keyboard down', () => {
-  const page = railPage(), f = loadFork(page.doc, browsing);
+  const page = railPage(), r = railRemote(page), f = r.f;
   const search = page.rows.search.item, box = page.first.search;
-  search.focus();
-  land(f, search, page.rows.account.item);
+  page.rows.history.item.focus();
+  r.up();
   assert.equal(page.doc.clicks[0], search);
   assert.deepEqual(page.openedWhile, [true], 'the app finds the search box closed to focus while the page opens, and passes it over');
   assert.equal(box.disabled, false, 'and it is open again afterwards');
@@ -591,23 +647,90 @@ test('opening 找剧 from the rail keeps the TV keyboard down', () => {
   assert.equal(f.did('timeout').length, 1, 'and the move to the first poster is what the app schedules next');
   // Every other row opens with nothing held.
   page.rows.rank.item.focus();
-  land(f, page.rows.rank.item, search);
+  r.down();
   assert.deepEqual(page.openedWhile.slice(1), [false]);
 });
 test('a click the app fails on still leaves the cursor on the row, and the rail goes on selecting', () => {
-  const page = railPage(), f = loadFork(page.doc, browsing);
+  const page = railPage(), r = railRemote(page), f = r.f;
   const rank = page.rows.rank.item;
   rank.addEventListener('click', () => { throw new Error('the app failed'); });
-  rank.focus();
+  page.rows.recommend.item.focus();
   let failure = null;
-  try { land(f, rank, page.first.recommend); } catch (error) { failure = error; }
+  try { r.down(); } catch (error) { failure = error; }
   assert.equal(failure && failure.message, 'the app failed');
   assert.equal(f.did('goFocus').length, 1, 'focus is still put back on the row');
   assert.equal(page.doc.activeElement, rank);
-  page.rows.new.item.focus();
-  land(f, page.rows.new.item, rank);
+  r.down();
   assert.equal(page.doc.clicks.length, 2, 'the next row is opened as usual');
   assert.equal(page.doc.activeElement, page.rows.new.item);
+});
+test('focus that no key put on a row opens nothing: the cursor goes to the row of the page that is showing', () => {
+  // What happens at start, and on coming back from another app: the Android shell grants
+  // its WebView focus, the WebView focuses its first focusable element, 我的's row, while
+  // 新剧 is the page that is showing (the app leaves the cursor on 新剧's row itself).
+  const page = railPage(), f = loadFork(page.doc, browsing);
+  const me = page.rows.account.item, fresh = page.rows.new.item, rank = page.rows.rank.item;
+  page.rows.recommend.item.classList.remove('is-active');
+  fresh.classList.add('is-active');
+  page.first.new.focus();
+  me.focus();
+  land(f, me, page.first.new);
+  assert.equal(page.doc.clicks.length, 0, 'no page is opened: the start page is the one the settings name');
+  focusedOn(f, [fresh]);
+  assert.equal(page.doc.activeElement, fresh);
+  assert.ok(fresh.classList.contains('is-active'));
+  assert.ok(!me.classList.contains('is-active'));
+  assert.equal(f.did('app').length, 0, 'no key is involved, so the app is told nothing');
+  // From nowhere at all, as focus does when the window has only just taken it.
+  me.focus();
+  land(f, me);
+  assert.equal(page.doc.clicks.length, 0);
+  focusedOn(f, [fresh, fresh]);
+  assert.equal(page.doc.activeElement, fresh);
+  // With 设置 open, 我的 stands in as the active row.
+  me.classList.add('is-active');
+  page.rows.settings.item.classList.add('is-active');
+  fresh.classList.remove('is-active');
+  page.first.settings.focus();
+  rank.focus();
+  land(f, rank, page.first.settings);
+  assert.equal(page.doc.clicks.length, 0);
+  assert.equal(page.doc.activeElement, me);
+  // With no row marked active there is nowhere to send the cursor, and nothing is done.
+  me.classList.remove('is-active');
+  page.rows.settings.item.classList.remove('is-active');
+  rank.focus();
+  const moved = f.did('goFocus').length;
+  land(f, rank);
+  assert.equal(page.doc.clicks.length, 0);
+  assert.equal(f.did('goFocus').length, moved);
+  assert.equal(page.doc.activeElement, rank);
+});
+test('a keyboard\'s up and down select in the rail too, and only while that key is being answered', () => {
+  const page = railPage(), f = loadFork(page.doc, browsing);
+  const rank = page.rows.rank.item, fresh = page.rows.new.item;
+  page.rows.recommend.item.focus();
+  f.keydown(40);
+  // What the app's own listener does with the key, in the same event.
+  rank.focus();
+  land(f, rank, page.rows.recommend.item);
+  assert.equal(page.doc.clicks[0], rank);
+  assert.equal(page.doc.activeElement, rank);
+  focusedOn(f, [rank]);
+  // The mark is kept for a moment and then dropped: focus that arrives later is not the key's doing.
+  assert.equal(f.timers.length, 1, 'one wait, kept to be expired by hand');
+  f.timers[0]();
+  fresh.focus();
+  land(f, fresh, rank);
+  assert.equal(page.doc.clicks.length, 1, 'no page is opened');
+  focusedOn(f, [rank, rank]);
+  assert.equal(page.doc.activeElement, rank);
+  // No other key ever marks the cursor as moved.
+  fresh.focus();
+  f.keydown(39);
+  land(f, fresh, rank);
+  assert.equal(page.doc.clicks.length, 1);
+  assert.equal(page.doc.activeElement, rank);
 });
 
 // 我的: 设置 is a button in the page's top corner.
@@ -765,6 +888,16 @@ test('the markup the rail and 我的 are built from is still what index.html and
   assert.ok(app.includes("if (pageMode() === 'search') return searchInput || document.querySelector('.search-submit');"));
   assert.ok(app.includes('if (!element || element.disabled || !element.getClientRects().length) return;'));
   assert.ok(!/searchInput\.disabled\s*=/.test(app));
+  // Why a row is opened only when up or down has moved the cursor there: the Android
+  // shell clears and grants its WebView's focus whenever its window takes focus, and
+  // that is no key. The app's answer to a key is over before the bridge returns (so the
+  // mark the fork sets around it is enough), and its own focus listener paints the row
+  // it was given, which is why the fork's focus listener is not a capturing one.
+  assert.ok(shell.includes('webView.clearFocus();'));
+  assert.ok(shell.includes('webView.requestFocus(View.FOCUS_DOWN);'));
+  assert.ok(shell.includes('public void onWindowFocusChanged(boolean hasFocus)'));
+  assert.ok(app.includes('handleKey({ keyCode: keyCode, repeat: !!repeat, remoteNavigation: true,'));
+  assert.ok(app.includes('markFocus(event.target);'));
 });
 
 test('the fork stylesheet hides what the owner asked to drop and widens the menu rail', () => {
@@ -784,6 +917,8 @@ test('the fork stylesheet hides what the owner asked to drop and widens the menu
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav { margin-top: 0; padding: 6px 4px; gap: 0; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-item { gap: 0; height: 38px; min-height: 38px; padding-left: 22px; padding-right: 6px; border-radius: 19px; font-size: 17px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .side-item + .side-item { margin-top: 6px; }',
+    // The row the cursor rests on is the page that is showing: the selected look, not the ring.
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .side-item.is-active.is-focused, html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .side-item.is-active:focus:not(.pointer-focus-muted) { color: #f35d7b; background: rgba(243,93,123,.22); box-shadow: none; transform: none; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-icon { display: none; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-me > .side-icon { display: inline-block; flex: 0 0 22px; width: 22px; height: 22px; margin-right: 8px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-iconed > .side-icon { display: inline-block; flex: 0 0 20px; width: 20px; height: 20px; margin-right: 8px; color: #a9aab5; }',
@@ -824,6 +959,27 @@ test('the fork stylesheet hides what the owner asked to drop and widens the menu
   const rail = Number(css.match(/\.sidebar \{ flex-basis: (\d+)px;/)[1]);
   assert.equal(css.includes('.main-surface { width: calc(100% - ' + rail + 'px); }'), true);
   assert.equal(960 - rail, 840);
+});
+test('the row the cursor rests on wears the app\'s selected look, taken from upstream\'s own two rules', () => {
+  // Upstream paints the ring over the selected look: its rule for a focused row is the
+  // later one, so it is the one that shows. In this rail the cursor rests on the page
+  // that is showing, so the fork's rule (scoped to the rail, so the page is untouched)
+  // puts the selected colours back and drops the ring, for both ways the app marks the
+  // cursor: the class it paints, and :focus.
+  const selected = appCss.match(/\.side-item\.is-active \{ color: (#[0-9a-f]{6}); background: (rgba\([^)]*\)); font-weight: 700; \}/);
+  assert.ok(selected, '.side-item.is-active in app.css');
+  const ring = '.side-item.is-focused, .side-item:focus:not(.pointer-focus-muted) { color: #fff; background: rgba(255,255,255,.17); box-shadow: 0 0 0 2px #fff; transform: scale(1.018); }';
+  assert.ok(appCss.includes(ring), ring);
+  assert.ok(appCss.indexOf('.side-item.is-focused,') > appCss.indexOf('.side-item.is-active {'), 'the ring is the rule that shows when a row is both');
+  const page = playbackPage(), f = loadFork(page.doc, playing);
+  const css = page.doc.head.appended[0].textContent;
+  const RAIL = 'html.is-fork-tv .app-shell:not(.sidebar-icons) ';
+  const rule = RAIL + '.side-nav > .side-item.is-active.is-focused, ' + RAIL + '.side-nav > .side-item.is-active:focus:not(.pointer-focus-muted) { color: ' + selected[1] + '; background: ' + selected[2] + '; box-shadow: none; transform: none; }';
+  assert.ok(css.includes(rule), rule);
+  // Only a row that is both active and under the cursor loses its ring: a rule for any
+  // other row of the rail never drops the ring.
+  const dropped = css.split('\n').filter(line => line.includes('box-shadow: none'));
+  for (const line of dropped) assert.ok(!/\.side-nav > \.side-item(?!\.is-active)[^{]*\{/.test(line), line);
 });
 test('the rail fits the screen, with its first row clear of the top and its focus ring whole', () => {
   const page = playbackPage(), f = loadFork(page.doc, playing);

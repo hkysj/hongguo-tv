@@ -15,7 +15,9 @@
  *    with the app's icon for an avatar, 搜索 and 历史 under it, a rule, then the
  *    channels, 继续观看 last. 设置 no longer has a row of its own; it is a button
  *    in the top corner of 我的. The cursor selects in the rail as it does there: the
- *    row it lands on is opened at once, and only the page beside it waits for OK;
+ *    row up or down moves it to is opened at once, and only the page beside it waits
+ *    for OK. Focus that no key put on a row opens nothing, so the start page is the
+ *    one the settings name;
  *  - a stylesheet: posters before search suggestions, no 打赏 / 应用 entries, and
  *    榜单雷达 tables that fit the screen with their head in place while the rows
  *    scroll.
@@ -59,6 +61,11 @@
     RAIL + '.side-nav { margin-top: 0; padding: 6px 4px; gap: 0; }',
     RAIL + '.side-item { gap: 0; height: 38px; min-height: 38px; padding-left: 22px; padding-right: 6px; border-radius: 19px; font-size: 17px; }',
     RAIL + '.side-nav > .side-item + .side-item { margin-top: 6px; }',
+    // In this rail the row the cursor rests on is the page that is showing, so it wears
+    // the app's selected look and not the ring: upstream paints the ring over the
+    // selected look (app.css has the focused rule last), which is right only where OK
+    // is what opens a row. The two colours are upstream's own.
+    RAIL + '.side-nav > .side-item.is-active.is-focused, ' + RAIL + '.side-nav > .side-item.is-active:focus:not(.pointer-focus-muted) { color: #f35d7b; background: rgba(243,93,123,.22); box-shadow: none; transform: none; }',
     RAIL + '.side-icon { display: none; }',
     // Older WebViews (the TV among them) space flex children with margins instead of gap.
     RAIL + '.side-item > * + * { margin-left: 0; }',
@@ -273,20 +280,45 @@
     onClassChange(document.getElementById('announcement-sidebar-badge'), mirrorNotice);
   }
   // The cursor selects in the rail, the way it does in Tencent Video TV: up and down
-  // go from row to row, and the row the cursor lands on is opened then and there. Only
-  // the page beside the rail shows a cursor of its own and waits for OK. The app opens
-  // a page by the row's click, which also walks focus into that page; focus is put
+  // go from row to row, and the row the cursor is moved to is opened then and there.
+  // Only the page beside the rail shows a cursor of its own and waits for OK. The app
+  // opens a page by the row's click, which also walks focus into that page; focus is put
   // back on the row, so the cursor stays in the rail until right or OK is pressed.
   // 继续观看 is not a page but the button that plays the last show, so nothing happens
   // while the cursor rests on it. It all happens inside the one focus event, so no
   // frame shows the cursor in the page on its way back to the row.
+  // Only a key moves the cursor like this. The Android shell clears and grants its
+  // WebView's focus whenever its window takes focus (MainActivity, grantWebViewFocus:
+  // as soon as the page has loaded, and on coming back from another app), and this
+  // WebView then focuses the page's first focusable element, which is 我的's row.
+  // Taken for a move of the cursor, that opened 我的 over whatever page was showing,
+  // the start page among them. Focus that no key put on a row opens nothing: the cursor
+  // goes to the row of the page that is showing, where the app itself puts it at start.
   var railFollowing = false;
+  // True only while up or down from the remote is being answered.
+  var cursorByKey = false, cursorByKeyTimer = 0;
+  function armCursor() {
+    cursorByKey = true;
+    clearTimeout(cursorByKeyTimer);
+    // The app answers the key inside this very event, so the mark need outlive nothing
+    // but that. It is dropped in its own turn: a focus no key asked for must not be
+    // taken for the key's doing.
+    cursorByKeyTimer = setTimeout(function () { cursorByKey = false; }, 30);
+  }
   function followRow(row) {
     if (railFollowing || !rail || !inside(row, rail.nav) || !row.getAttribute('data-page')) return;
+    // The app's own focus listener has run first and may have taken focus elsewhere.
+    if (document.activeElement !== row) return;
     // Behind a panel the app takes focus back into the panel; the row is not opened then.
     if (api.state().modal) return;
     // The row whose page is already showing has nothing to open.
     if (row.classList.contains('is-active')) return;
+    if (!cursorByKey) {
+      // With no row marked active there is nowhere to send the cursor.
+      var showing = document.querySelector('.side-item.is-active');
+      if (showing) api.goFocus(showing);
+      return;
+    }
     railFollowing = true;
     // Opening 找剧 makes the app focus its search box, which brings the TV keyboard up
     // (see enterCatalogue below). Closed to focus while the page opens, it is passed
@@ -379,7 +411,10 @@
     root.HongguoTV.remoteKey = function (keyCode, repeat) {
       var key = BRIDGE_KEYS[keyCode];
       if (key && answerKey(key)) return true;
-      return appRemoteKey.apply(this, arguments);
+      // Up and down are the keys that take the cursor from row to row in the rail, and
+      // the app moves it while it answers the key here.
+      cursorByKey = key === 'up' || key === 'down';
+      try { return appRemoteKey.apply(this, arguments); } finally { cursorByKey = false; }
     };
   }
   var appRequestBack = root.HongguoTV.requestBack;
@@ -391,6 +426,8 @@
   }
   root.addEventListener('keydown', function (event) {
     var key = DOM_KEYS[event.keyCode];
+    // A keyboard's up and down move the cursor in the rail as the remote's do.
+    if (key === 'up' || key === 'down') armCursor();
     var answered = key ? answerKey(key) : DOM_BACK_KEYS[event.keyCode] ? answerBack() || backFromSettings() : false;
     if (answered) {
       event.preventDefault();
@@ -428,10 +465,13 @@
     if (covered > 0) page.scrollTop -= covered;
   }
 
+  // Not a capturing listener. The app's own focus listener (app.js) has run by then and
+  // painted the element it was given, so what is done about a rail row here is the last
+  // word on where the cursor rests.
   root.addEventListener('focusin', function (event) {
     var target = event.target;
     if (!target || !target.classList) return;
-    // The row the cursor lands on in the rail is opened at once.
+    // The row the cursor has arrived on in the rail.
     if (target.classList.contains('side-item')) followRow(target);
     if (target.classList.contains('radar-row')) {
       setTimeout(function () { keepRowBelowHead(target); }, 0);
@@ -445,7 +485,7 @@
     if (!from || !from.classList || !from.classList.contains('side-item')) return;
     pendingSearchEntry = true;
     setTimeout(enterCatalogue, 0);
-  }, true);
+  });
 
   function enterCatalogue() {
     if (!pendingSearchEntry) return;
