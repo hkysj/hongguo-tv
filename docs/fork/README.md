@@ -413,7 +413,17 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
   按钮，自己点；个别账号一开始没有这个按钮，要找 Support 开通，之后也能自己点（会再次被停用）。
   **这个判断来自社区帖子的转述，横幅我本人没见过**，以仓库 Actions 页面实际显示的为准；个人账号没有
   “账号级 Actions 设置”页（`github.com/settings/actions` 是 404，别去那里找）。
-  **第三批因此还没有安装包**；代码和测试都已推上去，解除后同一条命令即可构建。
+  **第三批因此一度没有安装包。** 随后对方在仓库的 Actions 页面点了「I understand my workflows, go
+  ahead and re-enable them」（横幅原文见下文已知坑的最后一条），再触发一次就通过了：run 48283541713，
+  提交 `7678728`，10:40:27–10:44:58 UTC，约 4.5 分钟，artifact `fork-apk-v0.2.188-7678728`
+  （78,945,457 字节，保留到 2026-12-23）。`fetch_artifact.py` 约 4 分半取回 MPV 包（49,049,270
+  字节，CRC 通过），`verify_fork_apk.py` **全部通过**（`FAILURES: []`）：包名
+  `rocks.aston.hongguotv.mpv.fork`、不含官方包名、应用名「红果短剧 · 定制版」、v1 / v2 签名都是本
+  fork 密钥、不含上游作者证书、图标为蓝色、包大小和版本与云端记录一致；SHA-256 `d13cfd0a…` 与
+  `SHA256SUMS.txt` 一致。另外用 Python 的 `zipfile` 直接查过包：三种 ABI 的 `libhongguotv.so`
+  里都有 `fork-rail-divider`、`fork-account-settings`、`icon-fork-avatar`、`flex-basis: 120px`，
+  没有旧的 `flex-basis: 108px`——新代码确实打进了包。APK 在 `D:\hkysj-forks\builds\7678728\`。
+  **还没装到电视**，装之前先问对方。
 
 ## GitHub Actions 的已知坑（都踩过）
 
@@ -451,3 +461,16 @@ python -I docs/fork/tools/verify_fork_apk.py <apk> SHA256SUMS.txt apk-verificati
   47550438193）：同一个提交、同一个步骤上一次是好的，纯粹是那台构建机当时的内存状况。
   表现是 Go 和 JavaScript 测试都通过、约 4 分半后在「Build release APK」失败。直接重新
   触发一次即可，不要去改构建脚本。
+- **GitHub 会自己把 fork 仓库的 Actions 停掉，仓库设置里看不出来。** 2026-12-09 触发构建时回
+  `HTTP 422: Actions has been disabled for this repository`，而 `/actions/permissions` 仍是
+  `enabled: true`、workflow 状态仍是 `active`，GitHub 状态页也没有事故。原因写在仓库 Actions
+  页面的横幅上：「Workflows on this fork have been disabled — GitHub disabled workflows on
+  this forked repository to reduce the amount of compute that is wasted. Workflows inherited
+  from the upstream repository often run on schedules or events that aren't needed on a fork…」。
+  解除只能在该页面（`https://github.com/<owner>/<repo>/actions`）点「I understand my workflows,
+  go ahead and re-enable them」，点完显示「Actions Enabled」；`gh workflow enable`、改权限接口
+  都不起作用。停用是批量扫的，哪天轮到没规律（12-05、12-06 还能跑），以后可能再来——
+  **dispatch 回这条 422 时，先请仓库主人去 Actions 页面点那个按钮**；不是仓库设置的问题，
+  也不是账号的问题（个人账号没有 `github.com/settings/actions` 这个页面，是 404，别让人去那里找）。
+  12-05 当天上游的 CI、Android 5 compatibility、Android update export checks 三条 workflow 曾随
+  每次 push 自动跑了 31 次，之后已手动停用；现在只有手动触发的 Release APK 会跑。
