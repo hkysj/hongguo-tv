@@ -6,52 +6,92 @@ const read = path => fs.readFileSync(require.resolve(path), 'utf8');
 const source = read('../core/cmd/hongguotv/ui/fork-tv.js');
 const app = read('../core/cmd/hongguotv/ui/app.js');
 const html = read('../core/cmd/hongguotv/ui/index.html');
+const announcements = read('../core/cmd/hongguotv/ui/announcements.js');
 
 // A page with just enough of index.html for fork-tv.js: the playback control bar,
-// the action column beside the video, the 找剧 page and one 榜单雷达 table.
+// the action column beside the video, the 找剧 page, one 榜单雷达 table and, with
+// railPage(), the menu rail and 我的.
 function fakeDocument() {
-  const doc = { elements: [], activeElement: null };
+  const doc = { elements: [], activeElement: null, clicks: [] };
   doc.documentElement = element(doc, { tagName: 'HTML', className: '' });
   doc.head = element(doc, { tagName: 'HEAD', className: '' });
   doc.body = element(doc, { tagName: 'BODY', className: '' });
   doc.querySelectorAll = selector => doc.elements.filter(el => matches(el, selector));
+  doc.querySelector = selector => doc.querySelectorAll(selector)[0] || null;
   doc.getElementById = id => doc.elements.find(el => el.id === id) || null;
   doc.createElement = tagName => element(doc, { tagName });
+  doc.createElementNS = (namespace, tagName) => element(doc, { tagName, namespace });
   return doc;
 }
+function family(el) { return el.children.reduce((list, child) => list.concat(child, family(child)), []); }
 function element(doc, options) {
-  const classes = new Set((options.className || '').split(/\s+/).filter(Boolean));
+  let classes = new Set((options.className || '').split(/\s+/).filter(Boolean));
+  const attributes = Object.assign({}, options.attributes);
   const el = {
-    parentNode: options.parent || null, children: [], tagName: options.tagName || 'BUTTON', id: options.id || '',
-    disabled: false, hidden: !!options.hidden, textContent: '', appended: [],
-    rect: { top: options.top || 0, left: 0, width: 100, height: options.height || 40, get bottom() { return this.top + this.height; } },
-    classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
-    getAttribute: name => options.attributes && options.attributes[name] !== undefined ? options.attributes[name] : null,
+    parentNode: options.parent || null, children: [], tagName: (options.tagName || 'BUTTON').toUpperCase(), id: options.id || '',
+    disabled: false, hidden: !!options.hidden, textContent: '', appended: [], attributes, listeners: {},
+    rect: { top: options.top || 0, left: options.left || 0, width: options.width || 100, height: options.height || 40, get bottom() { return this.top + this.height; } },
+    classList: {
+      add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name),
+      toggle: (name, force) => { const on = force === undefined ? !classes.has(name) : !!force; if (on) classes.add(name); else classes.delete(name); return on; }
+    },
+    getAttribute: name => attributes[name] !== undefined ? attributes[name] : null,
+    setAttribute: (name, value) => { attributes[name] = String(value); if (name === 'id') el.id = attributes[name]; },
+    setAttributeNS: (namespace, name, value) => { attributes[name] = String(value); },
+    removeAttribute: name => { delete attributes[name]; },
+    get className() { return Array.from(classes).join(' '); },
+    set className(value) { classes = new Set(String(value).split(/\s+/).filter(Boolean)); },
+    get firstChild() { return el.children[0] || null; },
+    get nextSibling() { const list = el.parentNode ? el.parentNode.children : []; return list[list.indexOf(el) + 1] || null; },
     getClientRects() { return el.hidden ? [] : [el.rect]; },
     getBoundingClientRect() { return el.rect; },
     get previousElementSibling() { const list = el.parentNode ? el.parentNode.children : []; return list[list.indexOf(el) - 1] || null; },
+    get nextElementSibling() { const list = el.parentNode ? el.parentNode.children : []; return list[list.indexOf(el) + 1] || null; },
     focus() { doc.activeElement = el; },
-    appendChild(child) { el.appended.push(child); return child; }
+    addEventListener(type, listener) { (el.listeners[type] = el.listeners[type] || []).push(listener); },
+    click() { doc.clicks.push(el); (el.listeners.click || []).forEach(listener => listener({ currentTarget: el })); },
+    appendChild(child) { return el.insertBefore(child, null); },
+    insertBefore(node, reference) {
+      if (node.parentNode) node.parentNode.removeChild(node);
+      node.parentNode = el;
+      el.children.splice(reference ? el.children.indexOf(reference) : el.children.length, 0, node);
+      el.appended.push(node);
+      return node;
+    },
+    removeChild(node) { el.children.splice(el.children.indexOf(node), 1); node.parentNode = null; return node; },
+    querySelectorAll(selector) { return family(el).filter(node => matches(node, selector)); },
+    querySelector(selector) { return el.querySelectorAll(selector)[0] || null; }
   };
   if (el.parentNode) el.parentNode.children.push(el);
   doc.elements.push(el);
   return el;
 }
+// What fork-tv.js asks of a page: #id, .class, a tag, [attribute], [attribute="value"],
+// joined on one element and with spaces for ancestors, or any of these in a comma list.
 function matchesOne(el, token) {
-  if (token[0] === '#') return el.id === token.slice(1);
-  if (token[0] === '.') return token.slice(1).split('.').every(name => el.classList.contains(name));
-  return el.tagName === token.toUpperCase();
+  const attributes = token.match(/\[[^\]]*\]/g) || [];
+  const plain = token.replace(/\[[^\]]*\]/g, '');
+  const tag = plain.match(/^[a-zA-Z][\w-]*/), id = plain.match(/#([\w-]+)/);
+  if (tag && el.tagName !== tag[0].toUpperCase()) return false;
+  if (id && el.id !== id[1]) return false;
+  if (!(plain.match(/\.([\w-]+)/g) || []).every(name => el.classList.contains(name.slice(1)))) return false;
+  return attributes.every(attribute => {
+    const match = attribute.slice(1, -1).match(/^([\w-]+)(?:="([^"]*)")?$/);
+    return !!match && (match[2] === undefined ? el.attributes[match[1]] !== undefined : el.attributes[match[1]] === match[2]);
+  });
 }
 function matches(el, selector) {
-  const tokens = selector.trim().split(/\s+/);
-  if (!matchesOne(el, tokens.pop())) return false;
-  let node = el.parentNode;
-  for (const token of tokens.reverse()) {
-    while (node && !matchesOne(node, token)) node = node.parentNode;
-    if (!node) return false;
-    node = node.parentNode;
-  }
-  return true;
+  return selector.split(',').some(part => {
+    const tokens = part.trim().split(/\s+/);
+    if (!tokens.length || !matchesOne(el, tokens.pop())) return false;
+    let node = el.parentNode;
+    for (const token of tokens.reverse()) {
+      while (node && !matchesOne(node, token)) node = node.parentNode;
+      if (!node) return false;
+      node = node.parentNode;
+    }
+    return true;
+  });
 }
 function playbackPage({ cinema = true } = {}) {
   const doc = fakeDocument();
@@ -99,8 +139,57 @@ function radarPage() {
   const hint = element(doc, { id: 'playback-menu-hint', className: 'is-hidden', parent: doc.body });
   return { doc, page, head, items, hint };
 }
+// The menu rail and 我的 as index.html has them: the app's symbols, the brand, the
+// channel rows, the 继续观看 card, the block at the bottom with 我的 and 设置, and the
+// account page with its two cards. Logged in or out is a matter of what is hidden.
+function railPage({ logged = true } = {}) {
+  const doc = fakeDocument();
+  const shell = element(doc, { className: 'app-shell' });
+  const sidebar = element(doc, { className: 'sidebar', parent: shell });
+  const sprite = element(doc, { tagName: 'svg', parent: doc.body, hidden: true });
+  element(doc, { tagName: 'symbol', id: 'icon-brand', parent: sprite });
+  element(doc, { className: 'brand', parent: sidebar });
+  const nav = element(doc, { className: 'side-nav', id: 'side-nav', parent: sidebar });
+  function row(page, parent, attributes) {
+    const item = element(doc, { className: 'side-item', parent, attributes: Object.assign({ 'data-page': page }, attributes || {}) });
+    const use = element(doc, { tagName: 'use', parent: element(doc, { tagName: 'svg', className: 'side-icon', parent: item }), attributes: { href: '#icon-' + page } });
+    const label = element(doc, { tagName: 'span', parent: item, attributes: { 'data-i18n': 'nav.' + page } });
+    return { item, use, label };
+  }
+  const rows = {};
+  for (const page of ['recommend', 'search', 'rank', 'new', 'history', 'favorites', 'follows', 'support', 'apps']) rows[page] = row(page, nav);
+  rows.recommend.item.classList.add('is-active');
+  rows.search.item.setAttribute('aria-label', '找剧');
+  rows.search.item.setAttribute('data-i18n-aria-label', 'nav.search');
+  rows.search.label.textContent = '找剧';
+  element(doc, { className: 'side-notification-dot is-hidden', id: 'follow-sidebar-badge', parent: rows.follows.item, attributes: { 'aria-hidden': 'true' } });
+  element(doc, { className: 'watching-return-wrap is-hidden', id: 'watching-return-wrap', parent: sidebar, hidden: true });
+  const bottom = element(doc, { className: 'sidebar-bottom', parent: sidebar });
+  for (const page of ['account', 'settings']) {
+    rows[page] = row(page, bottom);
+    rows[page].item.classList.add('side-item-secondary');
+  }
+  const badge = element(doc, { className: 'side-notification-dot is-hidden', id: 'announcement-sidebar-badge', parent: rows.settings.item, attributes: { 'aria-hidden': 'true' } });
+  const accountPage = element(doc, { id: 'account-page', className: 'page-workspace', parent: shell });
+  element(doc, { tagName: 'h1', parent: element(doc, { className: 'account-heading', parent: accountPage }) });
+  const layout = element(doc, { className: 'account-layout', parent: accountPage });
+  const card = element(doc, { className: 'account-card', parent: layout });
+  const form = element(doc, { id: 'account-login-form', className: 'is-hidden', parent: card });
+  const phone = element(doc, { tagName: 'INPUT', id: 'account-phone', className: 'account-input', parent: form, left: 300, top: 300 });
+  const sendCode = element(doc, { id: 'account-send-code', className: 'account-action', parent: form, left: 300, top: 400 });
+  const login = element(doc, { id: 'account-login', className: 'account-action', parent: form, left: 450, top: 400 });
+  const logout = element(doc, { id: 'account-logout', className: 'account-action', parent: element(doc, { id: 'account-profile', parent: card }), left: 300, top: 450 });
+  const syncCard = element(doc, { className: 'account-card account-sync-card', parent: layout });
+  const sync = element(doc, { id: 'account-sync', className: 'account-action', parent: syncCard, left: 600, top: 400 });
+  const imported = element(doc, { id: 'account-import-history', className: 'account-action', parent: element(doc, { className: 'account-history-import', parent: syncCard }), left: 600, top: 470 });
+  // Logged in: the profile with 退出账号, and the cloud-sync buttons. Logged out: the form.
+  for (const node of [phone, sendCode, login]) node.hidden = logged;
+  logout.hidden = !logged;
+  sync.disabled = imported.disabled = !logged;
+  return { doc, shell, sidebar, nav, sprite, bottom, badge, rows, accountPage, phone, sendCode, login, logout, sync, imported };
+}
 // Runs fork-tv.js against a fake window and returns what it did.
-function loadFork(doc, state, exported = true) {
+function loadFork(doc, state, exported = true, globals = {}) {
   const calls = [], listeners = {}, observers = [], timers = [];
   const fork = exported && {
     goFocus: target => { calls.push(['goFocus', target]); target.focus(); },
@@ -108,7 +197,7 @@ function loadFork(doc, state, exported = true) {
     hideControls: () => calls.push(['hideControls']),
     state: () => state
   };
-  const context = vm.createContext({
+  const context = vm.createContext(Object.assign({
     HongguoTV: {
       remoteKey: (code, repeat) => { calls.push(['app', code, repeat]); return 'app'; },
       requestBack: () => { calls.push(['appBack']); return 'app'; },
@@ -118,9 +207,9 @@ function loadFork(doc, state, exported = true) {
     // What the page schedules for right now runs at once; a real wait is kept to be expired by hand.
     setTimeout: (fn, ms) => { const id = timers.length + 1; calls.push(['timeout', ms]); if (ms <= 20) fn(); else timers.push(fn); return id; },
     clearTimeout: id => { calls.push(['clearTimeout', id]); },
-    MutationObserver: class { constructor(callback) { this.callback = callback; observers.push(this); } observe(target, options) { calls.push(['observe', options]); } },
+    MutationObserver: class { constructor(callback) { this.callback = callback; observers.push(this); } observe(target, options) { this.target = target; calls.push(['observe', options]); } },
     addEventListener: (type, fn, capture) => { listeners[type] = { fn, capture }; }
-  });
+  }, globals));
   vm.runInContext(source, context);
   const bridge = (code, repeat) => context.HongguoTV.remoteKey(code, repeat);
   const back = () => context.HongguoTV.requestBack();
@@ -129,11 +218,12 @@ function loadFork(doc, state, exported = true) {
     listeners.keydown.fn(event);
     return event;
   };
-  return { context, calls, listeners, observers, timers, bridge, back, keydown, did: name => calls.filter(call => call[0] === name) };
+  return { context, calls, listeners, observers, timers, bridge, back, keydown, did: name => calls.filter(call => call[0] === name), watching: target => observers.find(observer => observer.target === target) };
 }
 const playing = { mode: 'player', playbackPage: true, modal: false };
 const finding = { mode: 'search', playbackPage: false, modal: false };
 const fullscreen = { mode: 'player', playbackPage: true, modal: false, cinema: true, controlsHidden: false };
+const meIn = { mode: 'account', playbackPage: false, modal: false };
 
 // The fork edits three places in upstream files. These pin the contract between them.
 test('index.html loads fork-tv.js after app.js', () => {
@@ -151,6 +241,7 @@ test('app.js exports what fork-tv.js needs and keeps its four-second default', (
   const schedule = app.slice(app.indexOf('  function scheduleControlsHide('), app.indexOf('  function revealControls('));
   assert.match(schedule, /hideControls\(\); \}, \(typeof window !== 'undefined' && window\.HongguoForkControlsIdleMs\) \|\| 4000\);/);
 });
+
 test('the markup fork-tv.js relies on is still what index.html and app.js produce', () => {
   for (const text of ['class="right-actions"', 'class="playback-buttons"', 'class="playback-utility-group"', 'class="control-button progress-track"',
     'id="search-results"', 'id="search-input"', 'id="search-discovery"', 'class="sidebar"', 'class="side-item', 'data-page="support"', 'data-page="apps"',
@@ -342,7 +433,220 @@ test('a page left before the list arrives is not pulled back', () => {
   assert.equal(f.did('goFocus').length, 0);
 });
 
-test('the fork stylesheet hides what the owner asked to drop and narrows the menu rail', () => {
+// 侧边栏, laid out the way Tencent Video TV lays it out.
+test('the rail reads 我的, 搜索, 历史, a rule, then the channels; 设置 has no row and nothing is left below 继续观看', () => {
+  const page = railPage(), f = loadFork(page.doc, playing);
+  const name = node => node.getAttribute('data-page') || node.className.split(' ')[0];
+  assert.deepEqual(page.nav.children.map(name), ['account', 'search', 'history', 'fork-rail-divider', 'side-notification-dot', 'recommend', 'rank', 'new', 'favorites', 'follows', 'support', 'apps', 'settings']);
+  assert.equal(page.rows.settings.item.nextElementSibling, null, '设置 stays in the page, out of sight, for the app\'s own code to open');
+  assert.equal(page.bottom.parentNode, null, 'the block that held 我的 and 设置 is taken out once it has nothing in it');
+  assert.ok(page.rows.account.item.classList.contains('fork-rail-me'));
+  assert.ok(!page.rows.account.item.classList.contains('side-item-secondary'));
+  assert.deepEqual(page.rows.search.item.className.split(' ').filter(name => name.indexOf('fork-') === 0), ['fork-rail-iconed']);
+  assert.deepEqual(page.rows.history.item.className.split(' ').filter(name => name.indexOf('fork-') === 0), ['fork-rail-iconed']);
+  // Nothing may follow 我的's label inside its row: app.js writes the word into "the last span".
+  assert.deepEqual(page.rows.account.item.children.map(node => node.tagName), ['SVG', 'SPAN']);
+});
+test('我的 has the app\'s icon for an avatar', () => {
+  const page = railPage(), f = loadFork(page.doc, playing);
+  assert.equal(page.rows.account.use.getAttribute('href'), '#icon-fork-avatar');
+  const avatar = page.doc.getElementById('icon-fork-avatar');
+  assert.equal(avatar.parentNode, page.sprite, 'drawn beside the app\'s own symbols');
+  assert.deepEqual(avatar.children.map(node => node.tagName), ['CIRCLE', 'CIRCLE', 'PATH', 'PATH']);
+  // Nothing else in the rail changes its icon.
+  for (const page_ of ['rank', 'history']) assert.equal(page.rows[page_].use.getAttribute('href'), '#icon-' + page_);
+});
+test('找剧 is called 搜索 in the rail, in the app\'s own language', () => {
+  const page = railPage(), changes = [];
+  const f = loadFork(page.doc, playing, true, { HongguoI18n: { locale: () => 'zh-TW', onChange: callback => changes.push(callback) } });
+  assert.equal(page.rows.search.label.textContent, '搜尋');
+  assert.equal(page.rows.search.label.getAttribute('data-i18n'), null, 'or the app would translate it back');
+  assert.equal(page.rows.search.item.getAttribute('aria-label'), '搜尋');
+  assert.equal(page.rows.search.item.getAttribute('data-i18n-aria-label'), null);
+  f.context.HongguoI18n.locale = () => 'ja-JP';
+  changes.forEach(callback => callback());
+  assert.equal(page.rows.search.label.textContent, '検索');
+  assert.equal(page.rows.search.item.getAttribute('aria-label'), '検索');
+  // Without the app's translations (no other language to follow) the word is the Chinese one.
+  const plain = railPage(), p = loadFork(plain.doc, playing);
+  assert.equal(plain.rows.search.label.textContent, '搜索');
+});
+test('我的 stands in as the rail\'s active row while 设置 is open; clearing the mark is the app\'s', () => {
+  const page = railPage(), f = loadFork(page.doc, { mode: 'settings', playbackPage: false, modal: false });
+  const watch = f.watching(page.rows.settings.item), me = page.rows.account.item;
+  page.rows.settings.item.classList.add('is-active');
+  watch.callback();
+  assert.ok(me.classList.contains('is-active'));
+  // Back to 我的: the app marks 我的 and unmarks 设置 in one pass, and the pass is reported afterwards.
+  page.rows.settings.item.classList.remove('is-active');
+  me.classList.add('is-active');
+  watch.callback();
+  assert.ok(me.classList.contains('is-active'), 'must not be wiped out by the report of 设置 closing');
+  // On to any other page: the app has cleared 我的 itself, and nothing here puts the mark back.
+  me.classList.remove('is-active');
+  watch.callback();
+  assert.ok(!me.classList.contains('is-active'));
+});
+test('whatever flags 设置\'s row, an unread notice, flags 我的', () => {
+  const page = railPage();
+  page.badge.classList.remove('is-hidden');
+  const f = loadFork(page.doc, playing);
+  const dot = page.nav.children.find(node => node.classList.contains('fork-rail-notice'));
+  assert.ok(!dot.classList.contains('is-hidden'), 'the flag\'s state as the page starts');
+  page.badge.classList.add('is-hidden');
+  f.watching(page.badge).callback();
+  assert.ok(dot.classList.contains('is-hidden'));
+  page.badge.classList.remove('is-hidden');
+  f.watching(page.badge).callback();
+  assert.ok(!dot.classList.contains('is-hidden'));
+});
+
+// 我的: 设置 is a button in the page's top corner.
+test('我的 gets a 设置 button that opens the settings page', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const button = page.doc.getElementById('fork-account-settings');
+  assert.equal(button.className, 'fork-account-settings', 'none of the app\'s classes: entering 我的, the app focuses the page\'s first .account-action, and while an account request runs it disables them all');
+  assert.equal(button.textContent, '设置 ›');
+  assert.equal(button.type, 'button');
+  assert.equal(page.accountPage.children[0], button, 'first in the page, where the stylesheet floats it into the top corner');
+  assert.equal(button.disabled, false);
+  button.click();
+  // Compared one by one: the runner on a machine without Node compares through JSON.
+  assert.equal(page.doc.clicks.length, 2);
+  assert.equal(page.doc.clicks[0], button);
+  assert.equal(page.doc.clicks[1], page.rows.settings.item, 'the app\'s own hidden row is what gets clicked');
+});
+test('设置 on 我的 takes the app\'s own word for it', () => {
+  const page = railPage();
+  const f = loadFork(page.doc, meIn, true, { HongguoI18n: { t: (key, params, fallback) => key === 'nav.settings' ? '設定' : fallback } });
+  assert.equal(page.doc.getElementById('fork-account-settings').textContent, '設定 ›');
+});
+test('on 我的, right from 立即同步 and 合并登录前记录 and up from 立即同步 reach 设置', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const button = page.doc.getElementById('fork-account-settings');
+  for (const [from, keyCode] of [[page.sync, 22], [page.imported, 22], [page.sync, 19]]) {
+    from.focus();
+    assert.equal(f.bridge(keyCode), true);
+    assert.equal(page.doc.activeElement, button);
+  }
+  page.imported.focus();
+  assert.equal(f.bridge(19), 'app', 'up from 合并登录前记录 keeps going to 立即同步, as the app has it');
+  page.sync.focus();
+  assert.equal(f.keydown(40).prevented, false, 'down stays with the app');
+  page.logout.focus();
+  assert.equal(f.keydown(39).prevented, false, 'right from 退出账号 is the app\'s: it goes to 立即同步 and remembers the way back');
+  assert.equal(f.did('app').length, 1);
+  assert.equal(f.did('goFocus').length, 3);
+});
+test('every key on 设置 leads somewhere: back the way it was reached, or out to 我的 in the rail', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const button = page.doc.getElementById('fork-account-settings'), rail = page.rows.account.item;
+  button.focus();
+  f.bridge(20);
+  assert.equal(page.doc.activeElement, page.imported, 'down, with nowhere remembered: the last button of the cloud-sync card');
+  page.sync.focus(); f.bridge(19);
+  f.bridge(20);
+  assert.equal(page.doc.activeElement, page.sync, 'reached from below: down goes back');
+  page.imported.focus(); f.bridge(22);
+  f.bridge(21);
+  assert.equal(page.doc.activeElement, page.imported, 'reached from the left: left goes back');
+  page.sync.focus(); f.bridge(19);
+  f.bridge(21);
+  assert.equal(page.doc.activeElement, rail, 'reached from below: left goes out to the rail');
+  page.imported.focus(); f.bridge(22); f.bridge(19);
+  assert.equal(page.doc.activeElement, rail, 'up goes out to the rail');
+  page.sync.focus(); f.bridge(22); f.bridge(22);
+  assert.equal(page.doc.activeElement, button, 'right stays put, and is still answered');
+  assert.equal(f.did('app').length, 0, 'nothing on the button reaches the app');
+});
+test('logged out, right from the end of a row in the account card reaches 设置', () => {
+  const page = railPage({ logged: false }), f = loadFork(page.doc, meIn);
+  const button = page.doc.getElementById('fork-account-settings');
+  page.phone.focus();
+  assert.equal(f.keydown(39).prevented, true);
+  assert.equal(page.doc.activeElement, button);
+  f.bridge(21);
+  assert.equal(page.doc.activeElement, page.phone, 'left goes back to the input');
+  page.sendCode.focus();
+  assert.equal(f.bridge(22), 'app', 'the 登录 button stands to its right: the app\'s own move comes first');
+  page.login.focus();
+  assert.equal(f.bridge(22), true);
+  assert.equal(page.doc.activeElement, button);
+  f.bridge(20);
+  assert.equal(page.doc.activeElement, page.login, 'down goes back to the last place');
+});
+test('the keys are the app\'s on the rail\'s own row, behind a panel, on the keypad, on other pages, and where the page has no rail', () => {
+  const page = railPage(), state = Object.assign({}, meIn), f = loadFork(page.doc, state);
+  // The app leaves focus on 我的 itself while the account is loading; its keys are the app's.
+  page.rows.account.item.focus();
+  assert.equal(f.bridge(22), 'app');
+  assert.equal(page.doc.activeElement, page.rows.account.item);
+  page.sync.focus();
+  state.modal = true;
+  assert.equal(f.bridge(22), 'app');
+  state.modal = false;
+  element(page.doc, { className: 'account-keypad-key', parent: page.accountPage }).focus();
+  assert.equal(f.bridge(22), 'app');
+  page.sync.focus();
+  state.mode = 'settings';
+  assert.equal(f.bridge(22), 'app');
+  const bare = playbackPage(), b = loadFork(bare.doc, meIn);
+  assert.equal(b.did('observe').length, 0, 'nothing is watched on a page that has no rail');
+  bare.bar.fullscreen.focus();
+  assert.equal(b.bridge(22), 'app');
+  assert.equal(b.keydown(39).prevented, false);
+  assert.equal(b.did('goFocus').length, 0);
+});
+test('back from 设置 returns to 我的 when 我的 is where it was opened, and is the app\'s otherwise', () => {
+  const page = railPage(), state = Object.assign({}, meIn), f = loadFork(page.doc, state);
+  const button = page.doc.getElementById('fork-account-settings');
+  assert.equal(f.back(), 'app', 'on 我的 itself back is the app\'s');
+  button.click();
+  state.mode = 'settings';
+  assert.equal(f.back(), true);
+  assert.equal(page.doc.clicks.length, 3, 'the button, then 设置\'s row, then 我的\'s row');
+  assert.equal(page.doc.clicks[2], page.rows.account.item);
+  assert.equal(page.doc.activeElement, button);
+  assert.equal(f.did('appBack').length, 1, 'only the first back, on 我的 itself, reached the app');
+  assert.equal(f.back(), 'app', 'the next back is on 我的');
+  assert.equal(f.did('appBack').length, 2);
+  // A panel open over 设置 closes first, the app's way.
+  button.click();
+  state.mode = 'settings';
+  state.modal = true;
+  assert.equal(f.back(), 'app');
+  assert.equal(f.keydown(27).prevented, false);
+  // 设置 opened by any other way is simply a page: the app puts focus on the rail.
+  const other = railPage(), o = loadFork(other.doc, { mode: 'settings', playbackPage: false, modal: false });
+  assert.equal(o.back(), 'app');
+  assert.equal(o.keydown(27).prevented, false);
+  // Only the bridge's back is counted: a key event the fork leaves alone goes on to the app's own listener.
+  assert.equal(o.did('appBack').length, 1);
+});
+
+test('the markup the rail and 我的 are built from is still what index.html and app.js have', () => {
+  for (const text of ['id="icon-brand"', 'id="side-nav"', 'class="brand"', 'class="sidebar-bottom"', 'class="watching-return-poster"',
+    'data-page="account"', 'data-page="settings"', 'id="announcement-sidebar-badge"', 'id="follow-sidebar-badge"',
+    'id="account-page"', 'id="account-profile"', 'id="account-logout"', 'id="account-sync"', 'id="account-import-history"', 'id="account-phone"', 'id="account-send-code"', 'id="account-login"']) {
+    assert.ok(html.includes(text), text);
+  }
+  // Why nothing may follow 我的's label, why only the mark is added, and why 设置 keeps its row.
+  for (const text of [
+    "document.querySelector('.side-item[data-page=\"account\"] span:last-child').textContent = uiText('nav.account', '我的');",
+    "return document.querySelector('.side-item.is-active') || document.querySelector('.side-item');",
+    "document.querySelectorAll('.side-item').forEach(function (node) { node.classList.toggle('is-active', node === item); });",
+    "document.querySelectorAll('#account-page .account-action').forEach(function (node) { node.disabled = accountBusy; });",
+    "if (pageMode() === 'account') return firstVisible('#account-method-qr[aria-pressed=\"true\"]') || firstVisible('#account-method-phone') || firstVisible('.account-input') || firstVisible('.account-action');",
+    "if (direction === 'right' && (firstVisible('#account-sync') || firstVisible('#account-import-history'))) { accountLeftFocus = current; return firstVisible('#account-sync') || firstVisible('#account-import-history'); }"
+  ]) assert.ok(app.includes(text), text);
+  // The rows fork-tv.js tests for the end of are the app's own list, judged the way its moveGrid judges them.
+  assert.ok(app.includes("var leftSelector = '" + source.match(/var ACCOUNT_ROWS = '([^']+)'/)[1] + "';"));
+  assert.match(app, /if \(Math\.abs\(y - currentY\) > 16\) return;/);
+  assert.match(app, /if \(columnDelta > 8 && columnDelta < bestScore\)/);
+  assert.ok(announcements.includes("if (badge) badge.classList.toggle('is-hidden', !value);"));
+});
+
+test('the fork stylesheet hides what the owner asked to drop and widens the menu rail', () => {
   const page = playbackPage(), f = loadFork(page.doc, playing);
   assert.equal(page.doc.documentElement.classList.contains('is-fork-tv'), true);
   assert.equal(f.context.HongguoForkControlsIdleMs, 10000);
@@ -350,11 +654,24 @@ test('the fork stylesheet hides what the owner asked to drop and narrows the men
   for (const rule of [
     '.is-fork-tv #search-discovery { display: none !important; }',
     '.is-fork-tv .side-item[data-page="support"], .is-fork-tv .side-item[data-page="apps"], .is-fork-tv .diagnostic-support { display: none !important; }',
-    'html.is-fork-tv .app-shell:not(.sidebar-icons) .sidebar { flex-basis: 108px; padding-left: 6px; padding-right: 6px; }',
-    'html.is-fork-tv .app-shell:not(.sidebar-icons) .main-surface { width: calc(100% - 108px); }',
+    // The rail the way Tencent Video TV has it.
+    'html.is-fork-tv .side-item[data-page="settings"], html.is-fork-tv .brand { display: none !important; }',
+    'html.is-fork-tv .fork-rail-divider { height: 1px; margin: 6px 12px; background: #3a3b45; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .sidebar { flex-basis: 120px; padding-top: 12px; padding-right: 6px; padding-bottom: 10px; padding-left: 6px; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .main-surface { width: calc(100% - 120px); }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-item { gap: 0; height: 44px; min-height: 44px; padding-left: 15px; padding-right: 6px; border-radius: 22px; font-size: 21px; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .side-item + .side-item { margin-top: 6px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-icon { display: none; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-me > .side-icon { display: inline-block; flex: 0 0 24px; width: 24px; height: 24px; margin-right: 9px; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-iconed > .side-icon { display: inline-block; flex: 0 0 22px; width: 22px; height: 22px; margin-right: 8px; color: #a9aab5; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-nav > .fork-rail-divider { margin: 8px 14px 10px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .side-item > .side-notification-dot { margin-left: auto; }',
+    'html.is-fork-tv .app-shell:not(.sidebar-icons) .watching-return-poster { flex: 0 0 66px; width: 66px; height: 90px; border-radius: 9px; }',
     'html.is-fork-tv .app-shell:not(.sidebar-icons) .watching-return-copy { flex: 0 0 1px; margin-left: 0; white-space: nowrap; overflow: hidden; opacity: 0; }',
+    // 设置 on 我的: the look of the page's own buttons, and its corner held while the page scrolls.
+    'html.is-fork-tv .fork-account-settings { position: sticky; top: 0; float: right; margin: 0 0 0 18px; padding: .9rem 1.3rem; font: inherit; font-size: 1.15rem; line-height: 1.6; color: #fff; border: 2px solid transparent; border-radius: .6rem; background: #333340; cursor: pointer; }',
+    "html.is-fork-tv .fork-account-settings::before { content: ''; position: absolute; left: -18px; right: 0; top: -24px; height: 24px; background: #111217; }",
+    'html.is-fork-tv .fork-account-settings:focus:not(.pointer-focus-muted), html.is-fork-tv .fork-account-settings.is-focused { outline: none; border-color: #fff; background: #484856; box-shadow: 0 0 0 3px rgba(255,255,255,.25); }',
     // 榜单雷达: no sideways scroll on a remote, every column on screen, the head stays.
     'html.is-fork-tv .radar-table { overflow: visible; }',
     'html.is-fork-tv .radar-table .radar-table-head, html.is-fork-tv .radar-table .radar-row { min-width: 0; column-gap: 10px; padding-left: 12px; padding-right: 12px; }',
@@ -369,16 +686,20 @@ test('the fork stylesheet hides what the owner asked to drop and narrows the men
     'html.is-fork-tv .notice { padding: 10px 16px; font-size: 18px; opacity: 1; }'
   ]) assert.ok(css.includes(rule), rule);
   // Every column of both radar tables has to add up with the page's own padding and gaps:
-  // 806px is what the TV has, 12px padding on each side and 10px between columns.
+  // 794px is what the TV has next to the 120px rail, 12px padding on each side and 10px between columns.
   const widths = columns => columns.match(/\d+px/g).map(px => Number(px.slice(0, -2)));
   const tracks = columns => columns.replace('minmax(0, 1fr)', '1fr').split(' ');
   const official = css.match(/radar-official-table \.radar-row \{ grid-template-columns: ([^;]+);/)[1];
   const growth = css.match(/radar-growth-table \.radar-row \{ grid-template-columns: ([^;]+);/)[1];
   assert.equal(tracks(official).length, 9, '名次 变化 剧名 类型 热度 热度日增 收藏日增 评分 在榜');
   assert.equal(tracks(growth).length, 8, '名次 剧名 类型 热度 热度日增 增长率 收藏日增 7日热度增量');
-  const room = (columns, count) => 806 - 24 - 10 * (count - 1) - widths(columns).reduce((sum, value) => sum + value, 0);
+  const room = (columns, count) => 794 - 24 - 10 * (count - 1) - widths(columns).reduce((sum, value) => sum + value, 0);
   assert.ok(room(official, 9) >= 190, 'the title column keeps upstream\'s 190px minimum: ' + room(official, 9));
   assert.ok(room(growth, 8) >= 210, 'the title column keeps upstream\'s 210px minimum: ' + room(growth, 8));
+  // The rail and the surface beside it share the screen.
+  const rail = Number(css.match(/\.sidebar \{ flex-basis: (\d+)px;/)[1]);
+  assert.equal(css.includes('.main-surface { width: calc(100% - ' + rail + 'px); }'), true);
+  assert.equal(960 - rail, 840);
 });
 test('a radar row that lands under the sticking head is scrolled out from under it', () => {
   const page = radarPage(), f = loadFork(page.doc, finding);
@@ -410,4 +731,14 @@ test('without the export (a plain upstream page) the file does nothing', () => {
   assert.equal(f.back(), 'app');
   assert.equal(page.doc.body.appended.length, 0);
   assert.equal('HongguoForkEpisodeSwitch' in f.context, false);
+});
+test('without the export the rail and 我的 are left exactly as index.html has them', () => {
+  const page = railPage(), f = loadFork(page.doc, playing, false);
+  const name = node => node.getAttribute('data-page') || node.className.split(' ')[0];
+  assert.deepEqual(page.nav.children.map(name), ['recommend', 'search', 'rank', 'new', 'history', 'favorites', 'follows', 'support', 'apps']);
+  assert.equal(page.bottom.parentNode, page.sidebar);
+  assert.equal(page.doc.getElementById('fork-account-settings'), null);
+  assert.equal(page.doc.getElementById('icon-fork-avatar'), null);
+  assert.equal(page.rows.search.label.textContent, '找剧');
+  assert.equal(f.observers.length, 0);
 });

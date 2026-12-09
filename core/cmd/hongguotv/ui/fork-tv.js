@@ -2,7 +2,7 @@
  *
  * Loaded after app.js. It edits none of the app's logic and does nothing at all
  * unless app.js exported window.HongguoTV.fork, the small addition made for this
- * file. Four things live here:
+ * file. Five things live here:
  *  - a few key presses are answered before the app sees them. Keys from the Android
  *    shell reach the page through two doors, up/down through the HongguoTV.remoteKey
  *    bridge and the rest as DOM key events, so both are watched; the back key comes
@@ -11,9 +11,13 @@
  *    first poster instead of the search box;
  *  - fullscreen playback behaves the way TV apps do: back folds away the controls
  *    before it leaves fullscreen, and switching episodes shows which one;
- *  - a stylesheet: posters before search suggestions, a narrow menu rail instead
- *    of the 200px sidebar, no 打赏 / 应用 entries, and 榜单雷达 tables that fit
- *    the screen with their head in place while the rows scroll.
+ *  - the menu rail is laid out the way Tencent Video TV lays it out: 我的 on top
+ *    with the app's icon for an avatar, 搜索 and 历史 under it, a rule, then the
+ *    channels, 继续观看 last. 设置 no longer has a row of its own; it is a button
+ *    in the top corner of 我的;
+ *  - a stylesheet: posters before search suggestions, no 打赏 / 应用 entries, and
+ *    榜单雷达 tables that fit the screen with their head in place while the rows
+ *    scroll.
  */
 (function (root) {
   'use strict';
@@ -24,33 +28,50 @@
   // app.js folds the playback controls away after this many idle milliseconds.
   root.HongguoForkControlsIdleMs = 10000;
 
-  var BRIDGE_KEYS = { 19: 'up', 20: 'down', 21: 'left', 22: 'right', 23: 'ok' };
+  var BRIDGE_KEYS = { 19: 'up', 20: 'down', 21: 'left', 22: 'right' };
   var DOM_KEYS = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
   // Escape and Backspace are what a keyboard sends for the remote's back key.
   var DOM_BACK_KEYS = { 8: true, 27: true };
   var CONTROLS_BELOW_ACTIONS = ['danmaku', 'send-danmaku', 'fullscreen'];
-  // The rail is 108px instead of upstream's 200px: labels without icons, the way TV apps
-  // lay out a main menu. The "仅图标" setting keeps upstream's own 104px rail, so every
-  // rule here is scoped to the expanded mode.
+  // The rail is 120px wide, with rows 44px tall and 21px labels, as in the picture
+  // the owner approved. The "仅图标" setting keeps upstream's own 104px rail, so
+  // every rule for the wider one is scoped to the expanded mode.
   var RAIL = 'html.is-fork-tv .app-shell:not(.sidebar-icons) ';
   var FORK_CSS = [
     '/* Personal fork: posters first on 找剧; the suggestions stay one stop away through the search box. */',
     '.is-fork-tv #search-discovery { display: none !important; }',
     '/* Personal fork: 打赏 and 应用 are not part of this build. */',
     '.is-fork-tv .side-item[data-page="support"], .is-fork-tv .side-item[data-page="apps"], .is-fork-tv .diagnostic-support { display: none !important; }',
-    '/* Personal fork: a narrow rail of labels for the main menu. */',
-    RAIL + '.sidebar { flex-basis: 108px; padding-left: 6px; padding-right: 6px; }',
-    RAIL + '.main-surface { width: calc(100% - 108px); }',
-    RAIL + '.brand { justify-content: center; gap: 0; padding: 0; letter-spacing: 0; }',
-    RAIL + '.brand-mark { display: none; }',
-    RAIL + '.side-nav { padding-left: 4px; padding-right: 4px; }',
-    RAIL + '.side-item { gap: 0; padding-left: 10px; padding-right: 6px; }',
+    '/* Personal fork: the rail the way Tencent Video TV lays it out. 设置 has no row (it is reached from 我的), and the brand gives way to the avatar. */',
+    'html.is-fork-tv .side-item[data-page="settings"], html.is-fork-tv .brand { display: none !important; }',
+    'html.is-fork-tv .side-nav { position: relative; }',
+    'html.is-fork-tv .fork-rail-divider { height: 1px; margin: 6px 12px; background: #3a3b45; }',
+    'html.is-fork-tv .fork-rail-notice { position: absolute; top: 14px; right: 8px; margin: 0; }',
+    '/* Personal fork: 120px of rail with rows as tall as the picture has them. */',
+    RAIL + '.sidebar { flex-basis: 120px; padding-top: 12px; padding-right: 6px; padding-bottom: 10px; padding-left: 6px; }',
+    RAIL + '.main-surface { width: calc(100% - 120px); }',
+    RAIL + '.side-nav { margin-top: 0; padding: 0 4px; gap: 0; }',
+    RAIL + '.side-item { gap: 0; height: 44px; min-height: 44px; padding-left: 15px; padding-right: 6px; border-radius: 22px; font-size: 21px; }',
+    RAIL + '.side-nav > .side-item + .side-item { margin-top: 6px; }',
     RAIL + '.side-icon { display: none; }',
     // Older WebViews (the TV among them) space flex children with margins instead of gap.
-    RAIL + '.brand > * + *, ' + RAIL + '.side-item > * + * { margin-left: 0; }',
+    RAIL + '.side-item > * + * { margin-left: 0; }',
+    // The avatar stands as tall as the text does; with it the row has as much room on the right as on the left.
+    RAIL + '.side-nav > .fork-rail-me > .side-icon { display: inline-block; flex: 0 0 24px; width: 24px; height: 24px; margin-right: 9px; }',
+    RAIL + '.side-nav > .fork-rail-iconed > .side-icon { display: inline-block; flex: 0 0 22px; width: 22px; height: 22px; margin-right: 8px; color: #a9aab5; }',
+    RAIL + '.side-nav > .fork-rail-divider { margin: 8px 14px 10px; }',
     RAIL + '.side-item > .side-notification-dot { margin-left: auto; }',
-    '/* 继续观看 keeps its poster. The title is clipped to a hair, which is what makes app.js show its tooltip on focus. */',
-    RAIL + '.watching-return { justify-content: center; padding: 7px; }',
+    RAIL + '.side-nav > .fork-rail-notice { top: 30px; right: 12px; }',
+    // 继续观看 stays the last thing in the rail, with nothing under it. With the block
+    // that sat below it gone and the card's own frame dropped, the cover is nearly as
+    // large as the picture has it: the eight rows above and the cover fill the 540px
+    // of the screen with 14px to spare.
+    RAIL + '.watching-return-wrap { margin-top: 4px; padding-top: 6px; }',
+    RAIL + '.watching-return { justify-content: center; padding: 0; border: 0; border-radius: 9px; background: none; }',
+    RAIL + '.watching-return:focus:not(.pointer-focus-muted), ' + RAIL + '.watching-return.is-focused { background: none; }',
+    RAIL + '.watching-return-poster { flex: 0 0 66px; width: 66px; height: 90px; border-radius: 9px; }',
+    RAIL + '.watching-return-play { right: 5px; bottom: 5px; width: 24px; height: 24px; }',
+    RAIL + '.watching-return-play svg { width: 15px; height: 15px; }',
     RAIL + '.watching-return-copy { flex: 0 0 1px; margin-left: 0; white-space: nowrap; overflow: hidden; opacity: 0; }',
     // 榜单雷达: upstream keeps the rows at least 860px wide and lets a finger scroll the
     // table sideways below 1200px. On a remote, right does nothing inside the table and left
@@ -74,7 +95,17 @@
     '/* Personal fork: switching episodes shows the episode; notices are sized for a TV. */',
     'html.is-fork-tv .fork-episode-toast { position: fixed; z-index: 60; left: 50%; top: 15%; transform: translateX(-50%); padding: 12px 34px; color: #fff; background: rgba(0,0,0,.62); border-radius: 14px; font-size: 30px; font-weight: 700; letter-spacing: .04em; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .25s; }',
     'html.is-fork-tv .fork-episode-toast.is-shown { opacity: 1; }',
-    'html.is-fork-tv .notice { padding: 10px 16px; font-size: 18px; opacity: 1; }'
+    'html.is-fork-tv .notice { padding: 10px 16px; font-size: 18px; opacity: 1; }',
+    // 设置: a button in the top corner of 我的, looking like the page's own buttons. The
+    // page is taller than a TV screen already, so anything put at the bottom of a card
+    // would start out of sight. It holds its corner while the page scrolls (logged out,
+    // the page is nearly twice the screen). A sticking element stops at the top of the
+    // page's content, below its padding; the strip above the button is painted over in
+    // the page's colour so nothing scrolls past there.
+    '/* Personal fork: 设置 is reached from 我的. */',
+    'html.is-fork-tv .fork-account-settings { position: sticky; top: 0; float: right; margin: 0 0 0 18px; padding: .9rem 1.3rem; font: inherit; font-size: 1.15rem; line-height: 1.6; color: #fff; border: 2px solid transparent; border-radius: .6rem; background: #333340; cursor: pointer; }',
+    'html.is-fork-tv .fork-account-settings::before { content: \'\'; position: absolute; left: -18px; right: 0; top: -24px; height: 24px; background: #111217; }',
+    'html.is-fork-tv .fork-account-settings:focus:not(.pointer-focus-muted), html.is-fork-tv .fork-account-settings.is-focused { outline: none; border-color: #fff; background: #484856; box-shadow: 0 0 0 3px rgba(255,255,255,.25); }'
   ].join('\n');
 
   function shown(element) {
@@ -90,6 +121,11 @@
   function commentButton() {
     return bottomMost(shownIn('.right-actions .round-action'));
   }
+  function text(key, params, fallback) {
+    var i18n = root.HongguoI18n;
+    var value = i18n && typeof i18n.t === 'function' ? i18n.t(key, params, fallback) : fallback;
+    return String(value).replace(/\{(\w+)\}/g, function (match, name) { return params && params[name] !== undefined ? params[name] : match; });
+  }
 
   // The app's own focus machine never leaves the control bar for the column on the
   // right: up from its last three buttons goes to the progress bar, right from its
@@ -97,6 +133,7 @@
   // answered here and must not reach the app.
   function answerKey(key) {
     pendingSearchEntry = false;
+    if (answerAccountKey(key)) return true;
     var state = api.state();
     if (!state.playbackPage || state.modal) return false;
     var current = document.activeElement;
@@ -131,6 +168,180 @@
     return true;
   }
 
+  // 侧边栏. Only existing buttons are moved, so the app's own click handlers and its
+  // up/down order (it follows the document) come along by themselves.
+  var SVG_NS = 'http://www.w3.org/2000/svg', XLINK_NS = 'http://www.w3.org/1999/xlink';
+  var SEARCH_LABELS = { 'zh-TW': '搜尋', 'ja-JP': '検索' };
+  function addAvatarSymbol() {
+    var sprite = document.getElementById('icon-brand');
+    sprite = sprite && sprite.parentNode;
+    if (!sprite || document.getElementById('icon-fork-avatar')) return false;
+    var symbol = document.createElementNS(SVG_NS, 'symbol');
+    symbol.setAttribute('id', 'icon-fork-avatar');
+    symbol.setAttribute('viewBox', '0 0 100 100');
+    // The launcher's icon in this fork: a blue disc, a white ring with the leaf, and the play mark.
+    [ ['circle', { cx: 50, cy: 50, r: 50, fill: '#2563EB' }],
+      ['circle', { cx: 50, cy: 50, r: 33, fill: '#FFFFFF' }],
+      ['path', { d: 'M51 18 C51 11 56 8 63 8 C63 14 58 19 51 18 Z', fill: '#FFFFFF' }],
+      ['path', { d: 'M43 36 L43 64 L68 50 Z', fill: '#2563EB', stroke: '#2563EB', 'stroke-width': 4, 'stroke-linejoin': 'round' }]
+    ].forEach(function (drawing) {
+      var node = document.createElementNS(SVG_NS, drawing[0]), name;
+      for (name in drawing[1]) node.setAttribute(name, drawing[1][name]);
+      symbol.appendChild(node);
+    });
+    sprite.appendChild(symbol);
+    return true;
+  }
+  function searchLabel() {
+    var i18n = root.HongguoI18n;
+    return SEARCH_LABELS[i18n && typeof i18n.locale === 'function' ? String(i18n.locale()) : ''] || '搜索';
+  }
+  function buildRail() {
+    var sidebar = document.querySelector('.sidebar'), nav = document.getElementById('side-nav');
+    if (!sidebar || !nav) return null;
+    function item(page) { return nav.querySelector('.side-item[data-page="' + page + '"]') || sidebar.querySelector('.side-item[data-page="' + page + '"]'); }
+    var account = item('account'), settings = item('settings'), search = item('search'), history = item('history');
+    if (!account || !settings || !search || !history) return null;
+    account.classList.remove('side-item-secondary');
+    account.classList.add('fork-rail-me');
+    search.classList.add('fork-rail-iconed');
+    history.classList.add('fork-rail-iconed');
+    nav.insertBefore(account, nav.firstChild);
+    nav.insertBefore(search, account.nextSibling);
+    nav.insertBefore(history, search.nextSibling);
+    // Whatever the app flags on 设置's own row (an unread notice) is flagged on 我的's.
+    var notice = document.createElement('div');
+    notice.className = 'side-notification-dot fork-rail-notice is-hidden';
+    nav.insertBefore(notice, history.nextSibling);
+    var rule = document.createElement('div');
+    rule.className = 'fork-rail-divider';
+    rule.setAttribute('aria-hidden', 'true');
+    nav.insertBefore(rule, history.nextSibling);
+    // 设置 goes last: while the settings are open, 我的 stands in as the active row, and
+    // the app takes the first row marked active for "where the rail is".
+    nav.appendChild(settings);
+    // What is left of the block at the bottom once its two rows have moved (line breaks
+    // between them are text nodes, so it is the elements that are counted).
+    var bottom = sidebar.querySelector('.sidebar-bottom');
+    if (bottom && !bottom.children.length) bottom.parentNode.removeChild(bottom);
+    var use = account.querySelector('use');
+    if (use && addAvatarSymbol()) {
+      use.setAttribute('href', '#icon-fork-avatar');
+      use.setAttributeNS(XLINK_NS, 'xlink:href', '#icon-fork-avatar');
+    }
+    // 找剧 is the search page; the rail calls it 搜索, the way Tencent Video does. The
+    // app re-translates anything marked data-i18n, so the mark comes off and the
+    // language switch below keeps the word right.
+    var label = search.querySelector('[data-i18n]');
+    if (label) label.removeAttribute('data-i18n');
+    search.removeAttribute('data-i18n-aria-label');
+    return { sidebar: sidebar, nav: nav, account: account, settings: settings, search: search, searchLabel: label, notice: notice };
+  }
+  // Calls back whenever the app changes an element's classes.
+  function onClassChange(element, callback) {
+    if (!element || typeof MutationObserver !== 'function') return;
+    new MutationObserver(callback).observe(element, { attributes: true, attributeFilter: ['class'] });
+  }
+  var rail = buildRail();
+  var settingsFromAccount = false;
+  function renameSearch() {
+    if (!rail) return;
+    var word = searchLabel();
+    if (rail.searchLabel) rail.searchLabel.textContent = word;
+    rail.search.setAttribute('aria-label', word);
+  }
+  if (rail) {
+    renameSearch();
+    if (root.HongguoI18n && typeof root.HongguoI18n.onChange === 'function') root.HongguoI18n.onChange(function () { setTimeout(renameSearch, 0); });
+    // 我的 stands in for 设置 while the settings are open. Only the mark is added here:
+    // the app clears the mark from every row at once whenever it changes page, 我的
+    // included, so clearing it here as well would wipe 我的 out right after returning to it.
+    onClassChange(rail.settings, function () {
+      if (rail.settings.classList.contains('is-active')) rail.account.classList.add('is-active');
+      else settingsFromAccount = false;
+    });
+    function mirrorNotice() {
+      var badge = document.getElementById('announcement-sidebar-badge');
+      rail.notice.classList.toggle('is-hidden', !badge || badge.classList.contains('is-hidden'));
+    }
+    mirrorNotice();
+    onClassChange(document.getElementById('announcement-sidebar-badge'), mirrorNotice);
+  }
+
+  // 我的: 设置 is a button in the page's top corner. It is reached from the top of
+  // the cloud-sync card (up or right from 立即同步 / 合并登录前记录) and, when nobody is
+  // logged in and that card has nothing to take focus, from the right end of a row in
+  // the account card. The app moves by hand between those two cards (app.js, the
+  // "accountInputs" and "accountActions" zones); the row test here is its moveGrid's.
+  // The button deliberately has none of the app's own classes: entering 我的, the app
+  // focuses the page's first .account-action, and while an account request runs it
+  // disables every one of them; neither is for this button. Its look is copied in the
+  // stylesheet, and its keys are answered below.
+  var ACCOUNT_ROWS = '#account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action';
+  var settingsButton = null, settingsFrom = null, settingsBy = '';
+  var accountPage = document.getElementById('account-page');
+  if (rail && accountPage) {
+    settingsButton = document.createElement('button');
+    settingsButton.type = 'button';
+    settingsButton.id = 'fork-account-settings';
+    settingsButton.className = 'fork-account-settings';
+    settingsButton.setAttribute('data-focus', 'fork-account-settings');
+    settingsButton.textContent = text('nav.settings', null, '设置') + ' ›';
+    settingsButton.addEventListener('click', function () {
+      settingsFromAccount = true;
+      rail.settings.click();
+    });
+    // First in the page, where the stylesheet floats it into the top right corner.
+    accountPage.insertBefore(settingsButton, accountPage.firstChild);
+  }
+  function centre(element) { var r = element.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+  function inside(element, ancestor) {
+    for (var node = element; node; node = node.parentNode) if (node === ancestor) return true;
+    return false;
+  }
+  function answerAccountKey(key) {
+    if (!settingsButton) return false;
+    var state = api.state();
+    if (state.mode !== 'account' || state.modal) return false;
+    var current = document.activeElement, from;
+    // Focus stays on the rail's own row until the account has loaded; its keys are the app's.
+    if (!current || !inside(current, accountPage)) return false;
+    // The numeric keypad and the country list take their own keys.
+    if (current && typeof current.className === 'string' && /account-keypad|account-country/.test(current.className)) return false;
+    var column = shownIn('#account-sync, #account-import-history');
+    if (current === settingsButton) {
+      from = settingsFrom && shown(settingsFrom) ? settingsFrom : null;
+      if (key === 'down') { api.goFocus(from || column[column.length - 1] || shownIn(ACCOUNT_ROWS)[0] || null); return true; }
+      if (key === 'left') { api.goFocus(settingsBy === 'right' && from ? from : rail.account); return true; }
+      if (key === 'up') { api.goFocus(rail.account); return true; }
+      return key === 'right';
+    }
+    if (key !== 'up' && key !== 'right') return false;
+    var here = centre(current), rowEnd = true;
+    if (current.id === 'account-sync' || current.id === 'account-import-history') {
+      // Up from 合并登录前记录 keeps going to 立即同步, as the app has it.
+      if (key === 'up' && current.id === 'account-import-history') return false;
+    } else {
+      // Logged out: only from the end of a row, where the app has nowhere to go.
+      if (key !== 'right' || column.length) return false;
+      rowEnd = shownIn(ACCOUNT_ROWS).every(function (node) { var there = centre(node); return Math.abs(there.y - here.y) > 16 || there.x - here.x <= 8; });
+      if (!rowEnd) return false;
+    }
+    settingsFrom = current; settingsBy = key;
+    api.goFocus(settingsButton);
+    return true;
+  }
+  // Back from 设置 returns to 我的 when 我的 is where it was opened; the app would
+  // only put focus on the rail.
+  function backFromSettings() {
+    var state = api.state();
+    if (!settingsButton || !settingsFromAccount || state.mode !== 'settings' || state.modal) return false;
+    settingsFromAccount = false;
+    rail.account.click();
+    api.goFocus(settingsButton);
+    return true;
+  }
+
   var appRemoteKey = root.HongguoTV.remoteKey;
   if (typeof appRemoteKey === 'function') {
     root.HongguoTV.remoteKey = function (keyCode, repeat) {
@@ -142,13 +353,13 @@
   var appRequestBack = root.HongguoTV.requestBack;
   if (typeof appRequestBack === 'function') {
     root.HongguoTV.requestBack = function () {
-      if (answerBack()) return true;
+      if (answerBack() || backFromSettings()) return true;
       return appRequestBack.apply(this, arguments);
     };
   }
   root.addEventListener('keydown', function (event) {
     var key = DOM_KEYS[event.keyCode];
-    var answered = key ? answerKey(key) : DOM_BACK_KEYS[event.keyCode] ? answerBack() : false;
+    var answered = key ? answerKey(key) : DOM_BACK_KEYS[event.keyCode] ? answerBack() || backFromSettings() : false;
     if (answered) {
       event.preventDefault();
       event.stopPropagation();
@@ -160,14 +371,9 @@
   episodeToast.className = 'fork-episode-toast';
   document.body.appendChild(episodeToast);
   var episodeToastTimer = 0;
-  function episodeText(key, params, fallback) {
-    var i18n = root.HongguoI18n;
-    var text = i18n && typeof i18n.t === 'function' ? i18n.t(key, params, fallback) : fallback;
-    return String(text).replace(/\{(\w+)\}/g, function (match, name) { return params && params[name] !== undefined ? params[name] : match; });
-  }
   root.HongguoForkEpisodeSwitch = function (episode, total) {
-    episodeToast.textContent = episodeText('content.episodeNumber', { episode: episode }, '第{episode}集') +
-      (total > 0 ? ' · ' + episodeText('ui.totalEpisodes', { count: total }, '共{count}集') : '');
+    episodeToast.textContent = text('content.episodeNumber', { episode: episode }, '第{episode}集') +
+      (total > 0 ? ' · ' + text('ui.totalEpisodes', { count: total }, '共{count}集') : '');
     episodeToast.classList.add('is-shown');
     clearTimeout(episodeToastTimer);
     episodeToastTimer = setTimeout(function () { episodeToast.classList.remove('is-shown'); }, 2600);
