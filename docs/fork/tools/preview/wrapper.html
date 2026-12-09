@@ -16,7 +16,9 @@
     tvme / tvmeout / tvmeqr and the same without tv (the 我的 page, opened by its row's click,
       which is what the remote's cursor landing on the row does; logged in / logged out /
       logged out with the QR login offered, the account status answered by the server's
-      stand-in for the Go core).
+      stand-in for the Go core. Logged in is the fork's layout, the account and 云同步 in a
+      band with a row of four entries under it, and the cursor starts on its first entry,
+      设置: walk=right,up goes to the second entry, then up to 立即同步).
     walk=up,right,ok,back presses those keys one after another through the real handlers
       (80ms apart) and logs where focus goes and which rail row is marked active.
   Any name that starts with tv or radar gets the classes compat.js and app.js put on a TV's page.
@@ -92,7 +94,7 @@ function boxes(d, selector) {
     var r = el.getBoundingClientRect(), kids = Array.prototype.filter.call(el.children, function (c) { return c.getBoundingClientRect().width > 0; });
     var first = kids[0] && kids[0].getBoundingClientRect(), last = kids.length && kids[kids.length - 1].getBoundingClientRect();
     return n(r.left) + ',' + n(r.top) + ' ' + n(r.width) + 'x' + n(r.height) + (first ? ' pad ' + n(first.left - r.left) + '/' + n(r.right - last.right) : '') + ' ' +
-      (el.getAttribute('data-page') || el.id || String(el.className).split(' ')[0] || el.tagName.toLowerCase());
+      (el.getAttribute('data-page') || el.id || String(el.getAttribute('class') || '').split(' ')[0] || el.tagName.toLowerCase());
   });
 }
 function railMetrics(d) {
@@ -107,6 +109,8 @@ function walk(d, script, done) {
   function snap(step, value) {
     var a = d.activeElement, active = d.querySelector('.side-item.is-active');
     var name = a ? (a.id || a.getAttribute('data-page') || a.getAttribute('data-action') || String(a.className).split(' ')[0] || a.tagName) : 'none';
+    // An entry of the row on 我的 has the same data-page as the rail's row of that page.
+    if (a && /\bfork-me-tile\b/.test(String(a.className))) name += ' (entry)';
     log.push(step + ' -> ' + value + ' | focus ' + name + ' | mode ' + d.querySelector('.app-shell').dataset.mode + ' | rail ' + (active ? active.getAttribute('data-page') : 'none'));
     if (debug) document.getElementById('dbg').textContent = log.join(String.fromCharCode(10));
   }
@@ -120,7 +124,8 @@ function walk(d, script, done) {
   })();
 }
 function accountMetrics(d) {
-  return boxes(d, '#account-page, #fork-account-settings, .account-layout, #account-page > .account-heading, .account-layout > *, #account-profile, #account-profile > *, .account-sync-card > *, .account-sync-card .account-history-import > *').join(String.fromCharCode(10)) +
+  return boxes(d, '#account-page, #fork-account-settings, .account-layout, #account-page > .account-heading, .account-layout > *, #account-profile, #account-profile > *, .account-sync-card > *, .account-sync-card .account-history-import > *, ' +
+    '.fork-me-band > *, .fork-me-user > #account-profile > *, .fork-me-who > *, .fork-me-sync > *, .fork-me-sync-head > *, .fork-me-actions > *, .fork-me-row, .fork-me-tile').join(String.fromCharCode(10)) +
     String.fromCharCode(10) + 'account page scroll ' + d.getElementById('account-page').scrollHeight + '/' + d.getElementById('account-page').clientHeight;
 }
 // The page re-renders its sidebar on its own timers, so keep re-applying.

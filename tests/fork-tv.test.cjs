@@ -54,6 +54,8 @@ function element(doc, options) {
     click() { doc.clicks.push(el); (el.listeners.click || []).forEach(listener => listener({ currentTarget: el })); },
     appendChild(child) { return el.insertBefore(child, null); },
     insertBefore(node, reference) {
+      // As in a browser: an element taken out of its parent loses the cursor, and so does anything inside it.
+      for (let at = doc.activeElement; at; at = at.parentNode) if (at === node) { doc.activeElement = doc.body; break; }
       if (node.parentNode) node.parentNode.removeChild(node);
       node.parentNode = el;
       el.children.splice(reference ? el.children.indexOf(reference) : el.children.length, 0, node);
@@ -185,23 +187,39 @@ function railPage({ logged = true } = {}) {
       if (!first[name].disabled) first[name].focus();
     });
   }
+  // The account page as index.html has it. Logged in or out is a matter of what is hidden,
+  // as the app keeps it: the profile for nobody logged in, the form otherwise.
   const accountPage = element(doc, { id: 'account-page', className: 'page-workspace', parent: shell });
-  element(doc, { tagName: 'h1', parent: element(doc, { className: 'account-heading', parent: accountPage }) });
+  element(doc, { tagName: 'H1', parent: element(doc, { className: 'account-heading', parent: accountPage }) });
   const layout = element(doc, { className: 'account-layout', parent: accountPage });
   const card = element(doc, { className: 'account-card', parent: layout });
-  const form = element(doc, { id: 'account-login-form', className: 'is-hidden', parent: card });
+  const form = element(doc, { id: 'account-login-form', className: logged ? 'is-hidden' : '', parent: card });
   const phone = element(doc, { tagName: 'INPUT', id: 'account-phone', className: 'account-input', parent: form, left: 300, top: 300 });
   const sendCode = element(doc, { id: 'account-send-code', className: 'account-action', parent: form, left: 300, top: 400 });
   const login = element(doc, { id: 'account-login', className: 'account-action', parent: form, left: 450, top: 400 });
-  const logout = element(doc, { id: 'account-logout', className: 'account-action', parent: element(doc, { id: 'account-profile', parent: card }), left: 300, top: 450 });
+  const profile = element(doc, { id: 'account-profile', className: logged ? '' : 'is-hidden', parent: card });
+  const avatar = element(doc, { tagName: 'DIV', className: 'account-avatar', parent: profile });
+  const name = element(doc, { tagName: 'H2', id: 'account-name', parent: profile });
+  const phoneMask = element(doc, { tagName: 'P', id: 'account-phone-mask', parent: profile });
+  // Where 退出账号 comes to lie in the band on the TV (960 x 540), for the keys that go by position.
+  const logout = element(doc, { id: 'account-logout', className: 'account-action', parent: profile, left: 287, top: 150, width: 112, height: 44 });
+  const feedback = element(doc, { id: 'account-feedback', className: 'is-hidden', parent: card });
+  const message = element(doc, { tagName: 'P', id: 'account-message', className: 'account-message', parent: feedback });
   const syncCard = element(doc, { className: 'account-card account-sync-card', parent: layout });
-  const sync = element(doc, { id: 'account-sync', className: 'account-action', parent: syncCard, left: 600, top: 400 });
-  const imported = element(doc, { id: 'account-import-history', className: 'account-action', parent: element(doc, { className: 'account-history-import', parent: syncCard }), left: 600, top: 470 });
+  const syncTitle = element(doc, { tagName: 'H2', parent: syncCard });
+  const syncState = element(doc, { tagName: 'P', id: 'account-sync-state', className: 'account-sync-state', parent: syncCard });
+  const syncDetail = element(doc, { tagName: 'P', id: 'account-sync-detail', parent: syncCard });
+  const sync = element(doc, { id: 'account-sync', className: 'account-action account-primary', parent: syncCard, left: 524, top: 150, width: 124, height: 52 });
+  const importBox = element(doc, { className: 'account-history-import', parent: syncCard });
+  const imported = element(doc, { id: 'account-import-history', className: 'account-action', parent: importBox, left: 662, top: 150, width: 178, height: 52 });
+  const importDetail = element(doc, { tagName: 'P', id: 'account-import-detail', parent: importBox });
+  const footnote = element(doc, { tagName: 'P', className: 'account-footnote', parent: syncCard });
   // Logged in: the profile with 退出账号, and the cloud-sync buttons. Logged out: the form.
   for (const node of [phone, sendCode, login]) node.hidden = logged;
   logout.hidden = !logged;
   sync.disabled = imported.disabled = !logged;
-  return { doc, shell, sidebar, nav, sprite, bottom, badge, rows, first, openedWhile, accountPage, phone, sendCode, login, logout, sync, imported };
+  return { doc, shell, sidebar, nav, sprite, bottom, badge, rows, first, openedWhile, accountPage, card, form, phone, sendCode, login, profile, avatar, name, phoneMask, logout,
+    feedback, message, syncCard, syncTitle, syncState, syncDetail, sync, importBox, imported, importDetail, footnote };
 }
 // Runs fork-tv.js against a fake window and returns what it did.
 function loadFork(doc, state, exported = true, globals = {}) {
@@ -733,15 +751,20 @@ test('a keyboard\'s up and down select in the rail too, and only while that key 
   assert.equal(page.doc.activeElement, rank);
 });
 
-// 我的: 设置 is a button in the page's top corner.
-test('我的 gets a 设置 button that opens the settings page', () => {
-  const page = railPage(), f = loadFork(page.doc, meIn);
+// 我的 while nobody is logged in: 设置 is a button in the page's top corner.
+test('logged out, 我的 gets a 设置 button that opens the settings page', () => {
+  const page = railPage({ logged: false }), f = loadFork(page.doc, meIn);
   const button = page.doc.getElementById('fork-account-settings');
   assert.equal(button.className, 'fork-account-settings', 'none of the app\'s classes: entering 我的, the app focuses the page\'s first .account-action, and while an account request runs it disables them all');
   assert.equal(button.textContent, '设置 ›');
   assert.equal(button.type, 'button');
-  assert.equal(page.accountPage.children[0], button, 'first in the page, where the stylesheet floats it into the top corner');
+  assert.equal(page.accountPage.children[0], button, 'first in the page, where the stylesheet floats it into the top right corner');
   assert.equal(button.disabled, false);
+  // The page is upstream's: the band and the row are there, but nothing shows them and nothing has been moved.
+  assert.equal(page.accountPage.classList.contains('fork-me'), false);
+  assert.ok(page.doc.querySelector('.fork-me-band'), 'the band is built, but nothing shows it');
+  assert.equal(page.profile.parentNode, page.card);
+  assert.equal(page.sync.parentNode, page.syncCard);
   button.click();
   // Compared one by one: the runner on a machine without Node compares through JSON.
   assert.equal(page.doc.clicks.length, 2);
@@ -749,13 +772,25 @@ test('我的 gets a 设置 button that opens the settings page', () => {
   assert.equal(page.doc.clicks[1], page.rows.settings.item, 'the app\'s own hidden row is what gets clicked');
 });
 test('设置 on 我的 takes the app\'s own word for it', () => {
-  const page = railPage();
+  const page = railPage({ logged: false });
   const f = loadFork(page.doc, meIn, true, { HongguoI18n: { t: (key, params, fallback) => key === 'nav.settings' ? '設定' : fallback } });
   assert.equal(page.doc.getElementById('fork-account-settings').textContent, '設定 ›');
 });
-test('on 我的, right from 立即同步 and 合并登录前记录 and up from 立即同步 reach 设置', () => {
-  const page = railPage(), f = loadFork(page.doc, meIn);
+
+// 我的 with somebody logged in, when the band cannot be built (a row of the rail that an
+// entry opens is missing): upstream's page with the corner button, as before.
+function cornerPage() {
+  const page = railPage();
+  page.rows.follows.item.parentNode.removeChild(page.rows.follows.item);
+  return page;
+}
+test('where the band cannot be built, 我的 logged in is upstream\'s page: right from 立即同步 and 合并登录前记录 and up from 立即同步 reach the corner button', () => {
+  const page = cornerPage(), f = loadFork(page.doc, meIn);
   const button = page.doc.getElementById('fork-account-settings');
+  assert.equal(page.doc.querySelector('.fork-me-band'), null, 'nothing is built');
+  assert.equal(page.accountPage.classList.contains('fork-me'), false);
+  assert.equal(page.profile.parentNode, page.card, 'and nothing is moved');
+  assert.equal(page.logout.parentNode, page.profile);
   for (const [from, keyCode] of [[page.sync, 22], [page.imported, 22], [page.sync, 19]]) {
     from.focus();
     assert.equal(f.bridge(keyCode), true);
@@ -770,8 +805,8 @@ test('on 我的, right from 立即同步 and 合并登录前记录 and up from �
   assert.equal(f.did('app').length, 1);
   assert.equal(f.did('goFocus').length, 3);
 });
-test('every key on 设置 leads somewhere: back the way it was reached, or out to 我的 in the rail', () => {
-  const page = railPage(), f = loadFork(page.doc, meIn);
+test('every key on the corner 设置 leads somewhere: back the way it was reached, or out to 我的 in the rail', () => {
+  const page = cornerPage(), f = loadFork(page.doc, meIn);
   const button = page.doc.getElementById('fork-account-settings'), rail = page.rows.account.item;
   button.focus();
   f.bridge(20);
@@ -791,63 +826,413 @@ test('every key on 设置 leads somewhere: back the way it was reached, or out t
   assert.equal(page.doc.activeElement, button, 'right stays put, and is still answered');
   assert.equal(f.did('app').length, 0, 'nothing on the button reaches the app');
 });
-test('logged out, right from the end of a row in the account card reaches 设置', () => {
-  const page = railPage({ logged: false }), f = loadFork(page.doc, meIn);
-  const button = page.doc.getElementById('fork-account-settings');
-  page.phone.focus();
-  assert.equal(f.keydown(39).prevented, true);
-  assert.equal(page.doc.activeElement, button);
-  f.bridge(21);
-  assert.equal(page.doc.activeElement, page.phone, 'left goes back to the input');
-  page.sendCode.focus();
-  assert.equal(f.bridge(22), 'app', 'the 登录 button stands to its right: the app\'s own move comes first');
-  page.login.focus();
-  assert.equal(f.bridge(22), true);
-  assert.equal(page.doc.activeElement, button);
-  f.bridge(20);
-  assert.equal(page.doc.activeElement, page.login, 'down goes back to the last place');
+
+// 我的 with somebody logged in: the band and the row.
+// The app's goFocus: the focus, then the event it raises (the fake page raises none by itself).
+const arrive = (f, node, from) => { node.focus(); land(f, node, from); };
+// The entries as they lie on the TV: each a quarter of the page\'s width with 16px between, from x=157.
+function placed(page) {
+  const tiles = page.doc.querySelectorAll('.fork-me-tile');
+  tiles.forEach((tile, index) => Object.assign(tile.rect, { left: 157 + index * 191.75, top: 310, width: 175.75, height: 86 }));
+  return tiles;
+}
+// What the app does to the page when the account changes (renderAccount and
+// renderAccountMessages); of it, the profile\'s class is what the fork watches.
+function logIn(page) {
+  [page.phone, page.sendCode, page.login].forEach(node => { node.hidden = true; });
+  page.form.classList.add('is-hidden');
+  page.profile.classList.remove('is-hidden');
+  page.logout.hidden = false;
+  page.sync.disabled = page.imported.disabled = false;
+  page.profile.appendChild(page.feedback);
+}
+function logOut(page) {
+  [page.phone, page.sendCode, page.login].forEach(node => { node.hidden = false; });
+  page.form.classList.remove('is-hidden');
+  page.profile.classList.add('is-hidden');
+  page.logout.hidden = true;
+  page.sync.disabled = page.imported.disabled = true;
+  page.form.appendChild(page.feedback);
+}
+const named = node => node.id || node.className.split(' ')[0] || node.tagName.toLowerCase();
+test('logged in, 我的 is a band with the account and 云同步 and a row of four entries, filled with the app\'s own elements', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  assert.ok(page.accountPage.classList.contains('fork-me'));
+  // The corner button stays first, where the stylesheet floats it into its corner; the band and the row follow,
+  // and the heading and the two cards stay where they were, out of sight.
+  assert.deepEqual(page.accountPage.children.map(named), ['fork-account-settings', 'fork-me-band', 'fork-me-row', 'account-heading', 'account-layout']);
+  const band = page.doc.querySelector('.fork-me-band'), row = page.doc.querySelector('.fork-me-row');
+  assert.deepEqual(band.children.map(named), ['fork-me-user', 'fork-me-rule', 'fork-me-sync']);
+  const user = band.children[0], sync = band.children[2], who = user.children[0].children[1];
+  assert.deepEqual(user.children.map(named), ['account-profile']);
+  assert.deepEqual(user.children[0].children.map(named), ['account-avatar', 'fork-me-who']);
+  assert.deepEqual(who.children.map(named), ['account-name', 'account-phone-mask', 'account-logout']);
+  assert.deepEqual(sync.children.map(named), ['fork-me-sync-head', 'account-sync-detail', 'fork-me-actions', 'account-import-detail']);
+  assert.deepEqual(sync.children[0].children.map(named), ['svg', 'h2', 'account-sync-state']);
+  assert.equal(sync.children[0].children[0].getAttribute('class'), 'fork-me-sync-icon', 'first in the head: the cloud');
+  assert.deepEqual(sync.children[2].children.map(named), ['account-sync', 'account-import-history']);
+  // What was not taken stays in the cards: the sync card its empty box for the merge button and its footnote.
+  assert.deepEqual(page.card.children.map(named), ['account-login-form', 'account-feedback']);
+  assert.deepEqual(page.syncCard.children.map(named), ['account-history-import', 'account-footnote']);
+  assert.equal(page.importBox.children.length, 0);
+  // The entries: 设置, then the three pages that hold what somebody has watched.
+  assert.deepEqual(row.children.map(tile => tile.getAttribute('data-page')), ['settings', 'history', 'favorites', 'follows']);
+  row.children.forEach(tile => {
+    assert.equal(tile.tagName, 'BUTTON');
+    assert.equal(tile.type, 'button');
+    assert.equal(tile.className, 'fork-me-tile', 'none of the app\'s classes, for the corner button\'s reasons');
+    assert.equal(tile.children[0].tagName, 'SVG', 'an icon, then the name');
+    assert.equal(tile.children[1].className, 'fork-me-tile-label');
+    assert.equal(tile.disabled, false);
+    assert.ok(tile.getAttribute('data-focus'));
+  });
+  // The three are the app's own symbols; the first is the gear drawn in fork-tv.js.
+  assert.deepEqual(row.children.slice(1).map(tile => tile.children[0].children[0].getAttribute('href')), ['#icon-history', '#icon-favorite', '#icon-bell']);
+  assert.equal(row.children[0].children[0].children[0].tagName, 'G');
 });
-test('the keys are the app\'s on the rail\'s own row, behind a panel, on the keypad, on other pages, and where the page has no rail', () => {
+test('the 设置 entry wears a gear of its own: six teeth on a ring, every line as thick as those of the icons beside it', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const drawing = page.doc.querySelectorAll('.fork-me-tile')[0].children[0].children[0];
+  assert.equal(drawing.getAttribute('stroke'), 'currentColor', 'it takes the colour of what holds it, as the app\'s icons do');
+  const gear = Number(drawing.getAttribute('stroke-width'));
+  const path = drawing.children[0].getAttribute('d');
+  assert.ok(path.startsWith('M'), path.slice(0, 20));
+  assert.ok(path.endsWith('Z'));
+  assert.equal(path.match(/ A9\.00 9\.00 /g).length, 6, 'six tooth tips on a circle of 9');
+  assert.equal(path.match(/ A6\.00 6\.00 /g).length, 6, 'six valleys on the ring of 6');
+  // Six teeth, each drawn with eight commands (up a flank, round a corner, across the tip, round, down), and every
+  // point of it within 10 of the middle of a box of 24: the same room as the app's icons take.
+  let commands = 0;
+  path.slice(0, -1).replace(/([MQLA])([^MQLA]+)/g, (match, letter, body) => {
+    const n = body.trim().split(/\s+/).map(Number), x = n[n.length - 2], y = n[n.length - 1];
+    assert.ok(Math.hypot(x - 12, y - 12) <= 10, match);
+    commands++;
+    return match;
+  });
+  assert.equal(commands, 49, 'commands in the path: the start, then eight for each of six teeth');
+  assert.equal(drawing.children[1].tagName, 'CIRCLE');
+  assert.equal(Number(drawing.children[1].getAttribute('r')), 2.5, 'the hole in the middle');
+  // As thick as its neighbours: the app draws history and favorite with 1.8 and the bell with 1.7.
+  for (const id of ['icon-history', 'icon-favorite', 'icon-bell']) {
+    const at = html.indexOf('id="' + id + '"');
+    assert.ok(at > 0, id);
+    assert.match(html.slice(at, html.indexOf('</symbol>', at)), /stroke-width="1\.[78]"/, id);
+  }
+  assert.ok(gear >= 1.7 && gear <= 2, 'the gear\'s line: ' + gear);
+});
+test('the entries open the app\'s own rows, the way the corner button does', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const wanted = [page.rows.settings.item, page.rows.history.item, page.rows.favorites.item, page.rows.follows.item];
+  placed(page).forEach((tile, index) => {
+    tile.click();
+    assert.equal(page.doc.clicks[2 * index], tile);
+    assert.equal(page.doc.clicks[2 * index + 1], wanted[index], 'the app\'s row is what gets clicked');
+    assert.equal(page.doc.activeElement, page.first[wanted[index].getAttribute('data-page')], 'so the page opens the app\'s way, focus and all');
+  });
+  assert.equal(f.did('goFocus').length, 0);
+});
+test('the entries are named as the mockup has it in the app\'s Chinese, and with the app\'s own words elsewhere', () => {
+  const words = { 'nav.history': '履歴', 'nav.favorites': 'お気に入り', 'nav.follow': 'フォロー' };
+  // 设置 keeps the app's own word (设置 in simplified Chinese, 設定 in the others).
+  const say = locale => (key, params, fallback) => key === 'nav.settings' ? (locale === 'zh-CN' ? '设置' : '設定') : words[key] || fallback;
+  const names = page => page.doc.querySelectorAll('.fork-me-tile-label').map(label => label.textContent);
+  for (const [locale, expected] of [['zh-CN', ['设置', '观看历史', '我的收藏', '我的追更']], ['zh-TW', ['設定', '觀看歷史', '我的收藏', '我的追更']],
+    ['ja-JP', ['設定', '履歴', 'お気に入り', 'フォロー']]]) {
+    const page = railPage();
+    loadFork(page.doc, meIn, true, { HongguoI18n: { locale: () => locale, t: say(locale) } });
+    assert.deepEqual(names(page), expected, locale);
+  }
+  // With no words from the app at all, the fork's own.
+  const bare = railPage();
+  loadFork(bare.doc, meIn);
+  assert.deepEqual(names(bare), ['设置', '历史', '收藏', '追更'], 'no language module');
+  // The words follow a change of language, as the rail's do.
+  let locale = 'ja-JP', changed = null;
+  const page = railPage();
+  loadFork(page.doc, meIn, true, { HongguoI18n: { locale: () => locale, t: (key, params, fallback) => say(locale)(key, params, fallback), onChange: listener => { changed = listener; } } });
+  assert.deepEqual(names(page), ['設定', '履歴', 'お気に入り', 'フォロー']);
+  locale = 'zh-CN';
+  changed();
+  assert.deepEqual(names(page), ['设置', '观看历史', '我的收藏', '我的追更']);
+});
+test('logged in, the row: right and left go along it, left from 设置 goes out to 我的 in the rail, up goes to the band and down stays put', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const [settings, history, favorites, follows] = placed(page), rail = page.rows.account.item;
+  settings.focus();
+  for (const tile of [history, favorites, follows]) { assert.equal(f.bridge(22), true); assert.equal(page.doc.activeElement, tile); }
+  assert.equal(f.bridge(22), true, 'right from the last entry is answered');
+  assert.equal(page.doc.activeElement, follows, 'and stays put');
+  for (const tile of [favorites, history, settings]) { assert.equal(f.bridge(21), true); assert.equal(page.doc.activeElement, tile); }
+  assert.equal(f.bridge(21), true);
+  assert.equal(page.doc.activeElement, rail, 'left from 设置 goes out to the rail');
+  // The other door: a keyboard's arrows.
+  settings.focus();
+  assert.equal(f.keydown(39).prevented, true);
+  assert.equal(page.doc.activeElement, history);
+  follows.focus();
+  assert.equal(f.keydown(39).prevented, true);
+  assert.equal(page.doc.activeElement, follows);
+  settings.focus();
+  assert.equal(f.keydown(40).prevented, true);
+  assert.equal(page.doc.activeElement, settings, 'down from the row is answered and does nothing');
+  assert.equal(f.did('app').length, 0, 'nothing on the row reaches the app');
+});
+test('logged in, the band: up goes out to the rail, left from 退出账号 too; the three buttons lead to each other; down goes to the entries, up from them to the button over them', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const [settings, history, favorites, follows] = placed(page), rail = page.rows.account.item;
+  const { logout, sync, imported } = page;
+  for (const keyCode of [19, 21]) {
+    logout.focus();
+    assert.equal(f.bridge(keyCode), true);
+    assert.equal(page.doc.activeElement, rail, keyCode === 19 ? 'up from 退出账号' : 'left from 退出账号');
+  }
+  logout.focus(); f.bridge(22);
+  assert.equal(page.doc.activeElement, sync, 'right from 退出账号: 立即同步');
+  sync.focus(); f.bridge(21);
+  assert.equal(page.doc.activeElement, logout, 'left from 立即同步: back to 退出账号');
+  sync.focus(); f.bridge(22);
+  assert.equal(page.doc.activeElement, imported, 'right from 立即同步: 合并登录前记录');
+  sync.focus(); f.bridge(19);
+  assert.equal(page.doc.activeElement, rail, 'up from 立即同步');
+  imported.focus(); f.bridge(21);
+  assert.equal(page.doc.activeElement, sync, 'left from 合并登录前记录: 立即同步');
+  imported.focus();
+  assert.equal(f.bridge(22), true);
+  assert.equal(page.doc.activeElement, imported, 'right from 合并登录前记录 is answered and stays put');
+  imported.focus(); f.bridge(19);
+  assert.equal(page.doc.activeElement, rail, 'up from 合并登录前记录');
+  logout.focus(); f.bridge(20);
+  assert.equal(page.doc.activeElement, settings, 'down from 退出账号: the start of the row');
+  sync.focus(); f.bridge(20);
+  assert.equal(page.doc.activeElement, favorites, 'down from 立即同步: the entry under it');
+  imported.focus(); f.bridge(20);
+  assert.equal(page.doc.activeElement, follows, 'down from 合并登录前记录: the entry under it');
+  history.focus(); f.bridge(19);
+  assert.equal(page.doc.activeElement, logout, 'up from 观看历史: the button over it');
+  favorites.focus(); f.bridge(19);
+  assert.equal(page.doc.activeElement, sync, 'up from 我的收藏: the button over it');
+  follows.focus(); f.bridge(19);
+  assert.equal(page.doc.activeElement, imported, 'up from 我的追更: the button over it');
+  settings.focus();
+  assert.equal(f.keydown(38).prevented, true);
+  assert.equal(page.doc.activeElement, logout, 'up from 设置');
+  logout.focus();
+  assert.equal(f.keydown(40).prevented, true);
+  assert.equal(page.doc.activeElement, settings, 'down from 退出账号, by the other door');
+  assert.equal(f.did('app').length, 0, 'nothing on the band reaches the app');
+});
+test('logged in, a button the app has disabled is passed over', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const [settings, history, favorites, follows] = placed(page);
+  const { logout, sync, imported } = page;
+  // 合并登录前记录, with nothing left to merge.
+  imported.disabled = true;
+  sync.focus();
+  assert.equal(f.bridge(22), true);
+  assert.equal(page.doc.activeElement, sync, 'right from 立即同步 stays put');
+  follows.focus(); f.bridge(19);
+  assert.equal(page.doc.activeElement, sync, 'up from 我的追更 goes on to 立即同步');
+  // 立即同步 too, while a sync is running.
+  sync.disabled = true;
+  logout.focus();
+  assert.equal(f.bridge(22), true);
+  assert.equal(page.doc.activeElement, logout, 'right from 退出账号 has nowhere to go, and is answered');
+  favorites.focus(); f.bridge(19);
+  assert.equal(page.doc.activeElement, logout, 'up from 我的收藏 goes on to 退出账号');
+  imported.disabled = false;
+  logout.focus(); f.bridge(22);
+  assert.equal(page.doc.activeElement, imported, 'with 立即同步 out, right from 退出账号 goes on to 合并登录前记录');
+  imported.focus(); f.bridge(21);
+  assert.equal(page.doc.activeElement, logout, 'and left from it goes back');
+  settings.focus();
+  assert.equal(f.keydown(38).prevented, true);
+  assert.equal(page.doc.activeElement, logout);
+  assert.equal(f.did('app').length, 0);
+});
+test('entering 我的 from the rail, the cursor goes on from 退出账号 to the entry it left, 设置 to begin with', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const [settings, history, favorites] = placed(page), rail = page.rows.account.item;
+  // 我的 is the page that is showing.
+  page.rows.recommend.item.classList.remove('is-active');
+  rail.classList.add('is-active');
+  // What the app does on right, or on OK, on 我的's row. From nowhere at all, with the cursor never yet seen on the page, goes the same way.
+  arrive(f, page.logout);
+  assert.equal(page.doc.activeElement, settings, 'the first entry');
+  arrive(f, settings, page.logout);
+  // Out to the rail from 我的收藏 and back in: the entry the cursor left.
+  arrive(f, favorites, history);
+  arrive(f, rail, favorites);
+  arrive(f, page.logout, rail);
+  assert.equal(page.doc.activeElement, favorites);
+  arrive(f, favorites, page.logout);
+  // From nowhere at all, as when the WebView has only just taken focus.
+  page.logout.focus();
+  land(f, page.logout);
+  assert.equal(page.doc.activeElement, favorites, 'and from nowhere: where the cursor last was on the page');
+  focusedOn(f, [settings, favorites, favorites]);
+  assert.equal(f.did('app').length, 0, 'no key is involved, so the app is told nothing');
+});
+test('after 立即同步 the cursor stays with the buttons instead of being sent to 退出账号', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const [settings] = placed(page);
+  const { logout, sync, imported } = page;
+  // When the request is through the app brings the cursor to 退出账号 (app.js).
+  arrive(f, sync, settings);
+  arrive(f, page.logout, sync);
+  assert.equal(page.doc.activeElement, sync, 'back on 立即同步');
+  // The button is still disabled while the sync itself runs: on to 合并登录前记录.
+  sync.disabled = true;
+  arrive(f, imported, settings);
+  arrive(f, page.logout, null);
+  assert.equal(page.doc.activeElement, imported);
+  // With that one disabled too: the entry.
+  imported.disabled = true;
+  arrive(f, sync, settings);
+  arrive(f, page.logout, null);
+  assert.equal(page.doc.activeElement, settings);
+  // A move made by a key of the fork's own is not undone.
+  imported.disabled = false; sync.disabled = false;
+  page.logout.focus = function () { page.doc.activeElement = page.logout; land(f, page.logout, sync); };
+  sync.focus();
+  const before = f.did('goFocus').length;
+  assert.equal(f.bridge(21), true);
+  assert.equal(page.doc.activeElement, page.logout);
+  assert.equal(f.did('goFocus').length, before + 1, 'the one move: nothing sends the cursor back');
+});
+test('the cursor coming back out of the 退出账号 question is left where the app puts it', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const [settings] = placed(page);
+  const cancel = element(page.doc, { className: 'confirm-button', parent: page.doc.body });
+  arrive(f, page.logout, settings);
+  const before = f.did('goFocus').length;
+  arrive(f, cancel, page.logout);
+  arrive(f, page.logout, null);
+  assert.equal(page.doc.activeElement, page.logout, 'the app\'s own move stands');
+  assert.equal(f.did('goFocus').length, before);
+});
+test('the move from 退出账号 waits a turn, and is dropped if the cursor has gone elsewhere by then', () => {
+  const waiting = [];
+  const hold = fn => { waiting.push(fn); return waiting.length; };
+  const page = railPage(), f = loadFork(page.doc, meIn, true, { setTimeout: hold });
+  const [settings] = placed(page), rail = page.rows.account.item;
+  arrive(f, page.logout, rail);
+  assert.equal(page.doc.activeElement, page.logout, 'not yet: the app is still busy with the focus it has just set');
+  rail.focus();
+  waiting.pop()();
+  assert.equal(page.doc.activeElement, rail, 'the cursor having gone, nothing is moved');
+  arrive(f, page.logout, rail);
+  waiting.pop()();
+  assert.equal(page.doc.activeElement, settings, 'its turn come, the cursor goes on to the entry');
+  focusedOn(f, [settings]);
+  // Up or down in the rail opens 我的 and takes the cursor back to the row in the same
+  // breath: the app has focused 退出账号 in between, as the page's first action.
+  const other = railPage(), turns = [];
+  let h;
+  const above = other.rows.search.item;
+  other.rows.account.item.addEventListener('click', function () { arrive(h, other.logout, above); });
+  h = loadFork(other.doc, meIn, true, {
+    setTimeout: fn => { turns.push(fn); return turns.length; },
+    appKey: (code) => {
+      if (code === 20 && other.doc.activeElement === above) { other.rows.account.item.focus(); land(h, other.rows.account.item, above); }
+    }
+  });
+  above.focus();
+  h.bridge(20);
+  assert.equal(other.doc.clicks.length, 1, 'the page is opened by its row');
+  assert.equal(other.doc.activeElement, other.rows.account.item, 'and the cursor is back on the row');
+  assert.equal(turns.length, 1);
+  turns.pop()();
+  assert.equal(other.doc.activeElement, other.rows.account.item, 'nothing is left for the turn to do');
+  focusedOn(h, [other.rows.account.item]);
+});
+test('the layout turns on with the profile and off with it, and everything is back where index.html had it', () => {
+  const page = railPage({ logged: false }), f = loadFork(page.doc, meIn);
+  assert.equal(page.accountPage.classList.contains('fork-me'), false);
+  assert.equal(page.profile.parentNode, page.card);
+  assert.equal(page.sync.parentNode, page.syncCard);
+  // Logging in while the 登录 button has the cursor.
+  arrive(f, page.login, null);
+  logIn(page);
+  const tiles = placed(page);
+  f.watching(page.profile).callback();
+  assert.ok(page.accountPage.classList.contains('fork-me'));
+  assert.equal(page.doc.activeElement, tiles[0], 'the button the cursor was on is gone with the form: the first entry has it');
+  // When the app gets there first, with the cursor on 退出账号 in the old layout, the move blurs it and it is put back.
+  const other = railPage({ logged: false }), o = loadFork(other.doc, meIn);
+  arrive(o, other.login, null);
+  logIn(other);
+  arrive(o, other.logout, other.login);
+  o.watching(other.profile).callback();
+  assert.equal(other.doc.activeElement, other.logout);
+  // Logging out while the cursor is on an entry.
+  arrive(f, tiles[1], tiles[0]);
+  logOut(page);
+  f.watching(page.profile).callback();
+  assert.equal(page.accountPage.classList.contains('fork-me'), false, 'upstream\'s page again');
+  assert.equal(page.doc.activeElement, page.phone, 'the entry is out of sight: the first of the page\'s own controls has the cursor, as the app would pick it');
+  // Exactly as index.html has it. The app has its own ways with its message box; it is where the app last put it.
+  assert.equal(page.feedback.parentNode, page.form);
+  assert.deepEqual(page.card.children.map(named), ['account-login-form', 'account-profile']);
+  assert.deepEqual(page.profile.children.map(named), ['account-avatar', 'account-name', 'account-phone-mask', 'account-logout']);
+  assert.deepEqual(page.syncCard.children.map(named), ['h2', 'account-sync-state', 'account-sync-detail', 'account-sync', 'account-history-import', 'account-footnote']);
+  assert.deepEqual(page.importBox.children.map(named), ['account-import-history', 'account-import-detail']);
+  // And logging in again moves them all once more.
+  logIn(page);
+  f.watching(page.profile).callback();
+  assert.ok(page.accountPage.classList.contains('fork-me'));
+  assert.equal(page.logout.parentNode.className, 'fork-me-who');
+  assert.equal(page.syncTitle.parentNode.className, 'fork-me-sync-head');
+});
+test('logged in, the keys of the band and the row are the app\'s behind a panel, on the rail\'s row, on the keypad and on other pages', () => {
   const page = railPage(), state = Object.assign({}, meIn), f = loadFork(page.doc, state);
-  // The app leaves focus on 我的 itself while the account is loading; its keys are the app's.
-  page.rows.account.item.focus();
-  assert.equal(f.bridge(22), 'app');
-  assert.equal(page.doc.activeElement, page.rows.account.item);
-  page.sync.focus();
+  const tiles = placed(page);
+  tiles[0].focus();
+  assert.equal(f.bridge(22), true);
   state.modal = true;
+  tiles[0].focus(); page.imported.disabled = true;
   assert.equal(f.bridge(22), 'app');
+  page.logout.focus();
+  assert.equal(f.bridge(21), 'app');
+  assert.equal(f.keydown(38).prevented, false);
   state.modal = false;
+  page.rows.account.item.focus();
+  assert.equal(f.bridge(22), 'app', 'the rail\'s own row');
   element(page.doc, { className: 'account-keypad-key', parent: page.accountPage }).focus();
   assert.equal(f.bridge(22), 'app');
-  page.sync.focus();
   state.mode = 'settings';
+  tiles[0].focus();
   assert.equal(f.bridge(22), 'app');
-  const bare = playbackPage(), b = loadFork(bare.doc, meIn);
-  assert.equal(b.did('observe').length, 0, 'nothing is watched on a page that has no rail');
-  bare.bar.fullscreen.focus();
-  assert.equal(b.bridge(22), 'app');
-  assert.equal(b.keydown(39).prevented, false);
-  assert.equal(b.did('goFocus').length, 0);
+  assert.equal(f.did('goFocus').length, 1, 'only the first key moved anything');
 });
 test('back from 设置 returns to 我的 when 我的 is where it was opened, and is the app\'s otherwise', () => {
   const page = railPage(), state = Object.assign({}, meIn), f = loadFork(page.doc, state);
-  const button = page.doc.getElementById('fork-account-settings');
+  const tiles = placed(page);
+  let button = page.doc.getElementById('fork-account-settings');
   assert.equal(f.back(), 'app', 'on 我的 itself back is the app\'s');
-  button.click();
+  tiles[0].click();
   state.mode = 'settings';
   assert.equal(f.back(), true);
-  assert.equal(page.doc.clicks.length, 3, 'the button, then 设置\'s row, then 我的\'s row');
+  assert.equal(page.doc.clicks.length, 3, 'the entry, then 设置\'s row, then 我的\'s row');
+  assert.equal(page.doc.clicks[0], tiles[0]);
   assert.equal(page.doc.clicks[2], page.rows.account.item);
-  assert.equal(page.doc.activeElement, button);
+  assert.equal(page.doc.activeElement, tiles[0], 'the cursor is back on 设置');
   assert.equal(f.did('appBack').length, 1, 'only the first back, on 我的 itself, reached the app');
   assert.equal(f.back(), 'app', 'the next back is on 我的');
   assert.equal(f.did('appBack').length, 2);
+  // The same from the corner button, where that is where 设置 is on the page.
+  const corner = railPage({ logged: false }), cornerState = Object.assign({}, meIn), c = loadFork(corner.doc, cornerState);
+  button = corner.doc.getElementById('fork-account-settings');
+  button.click();
+  cornerState.mode = 'settings';
+  assert.equal(c.back(), true);
+  assert.equal(corner.doc.clicks[2], corner.rows.account.item);
+  assert.equal(corner.doc.activeElement, button);
   // A panel open over 设置 closes first, the app's way.
   button.click();
-  state.mode = 'settings';
-  state.modal = true;
-  assert.equal(f.back(), 'app');
-  assert.equal(f.keydown(27).prevented, false);
+  cornerState.mode = 'settings';
+  cornerState.modal = true;
+  assert.equal(c.back(), 'app');
+  assert.equal(c.keydown(27).prevented, false);
   // 设置 opened by any other way is simply a page: the app puts focus on the rail.
   const other = railPage(), o = loadFork(other.doc, { mode: 'settings', playbackPage: false, modal: false });
   assert.equal(o.back(), 'app');
@@ -862,6 +1247,10 @@ test('the markup the rail and 我的 are built from is still what index.html and
     'id="account-page"', 'id="account-profile"', 'id="account-logout"', 'id="account-sync"', 'id="account-import-history"', 'id="account-phone"', 'id="account-send-code"', 'id="account-login"']) {
     assert.ok(html.includes(text), text);
   }
+  // What the band of 我的 (logged in) is filled with, and the three icons of its entries.
+  for (const text of ['account-card account-sync-card"', 'class="account-avatar"', 'id="account-name"', 'id="account-phone-mask"', 'id="account-feedback"',
+    'id="account-sync-state"', 'id="account-sync-detail"', 'id="account-import-detail"', 'data-page="history"', 'data-page="favorites"', 'data-page="follows"',
+    'id="icon-history"', 'id="icon-favorite"', 'id="icon-bell"']) assert.ok(html.includes(text), text);
   // Why nothing may follow 我的's label, why only the mark is added, and why 设置 keeps its row.
   for (const text of [
     "document.querySelector('.side-item[data-page=\"account\"] span:last-child').textContent = uiText('nav.account', '我的');",
@@ -869,7 +1258,14 @@ test('the markup the rail and 我的 are built from is still what index.html and
     "document.querySelectorAll('.side-item').forEach(function (node) { node.classList.toggle('is-active', node === item); });",
     "document.querySelectorAll('#account-page .account-action').forEach(function (node) { node.disabled = accountBusy; });",
     "if (pageMode() === 'account') return firstVisible('#account-method-qr[aria-pressed=\"true\"]') || firstVisible('#account-method-phone') || firstVisible('.account-input') || firstVisible('.account-action');",
-    "if (direction === 'right' && (firstVisible('#account-sync') || firstVisible('#account-import-history'))) { accountLeftFocus = current; return firstVisible('#account-sync') || firstVisible('#account-import-history'); }"
+    "if (direction === 'right' && (firstVisible('#account-sync') || firstVisible('#account-import-history'))) { accountLeftFocus = current; return firstVisible('#account-sync') || firstVisible('#account-import-history'); }",
+    // Why the band turns on with the profile, why its message box is left inside it, and
+    // why the cursor is taken off 退出账号 after 立即同步.
+    "document.getElementById('account-profile').classList.toggle('is-hidden', !logged);",
+    "if (feedback.parentNode !== target) target.insertBefore(feedback,",
+    "document.getElementById('account-sync').addEventListener('click', function () { accountRequest('sync').then(function () { if (pageMode() === 'account') goFocus(document.getElementById('account-logout')); }); });",
+    // And why one out of a panel is not: the app brings the cursor back to what opened it.
+    "goFocus(target && focusables().indexOf(target) >= 0 ? target : firstContentFocus());"
   ]) assert.ok(app.includes(text), text);
   // The rows fork-tv.js tests for the end of are the app's own list, judged the way its moveGrid judges them.
   assert.ok(app.includes("var leftSelector = '" + source.match(/var ACCOUNT_ROWS = '([^']+)'/)[1] + "';"));
@@ -930,6 +1326,13 @@ test('the fork stylesheet hides what the owner asked to drop and widens the menu
     // 设置 on 我的: the look of the page's own buttons, and its corner held while the page scrolls.
     'html.is-fork-tv .fork-account-settings { position: sticky; top: 0; float: right; margin: 0 0 0 18px; padding: .9rem 1.3rem; font: inherit; font-size: 1.15rem; line-height: 1.6; color: #fff; border: 2px solid transparent; border-radius: .6rem; background: #333340; cursor: pointer; }',
     "html.is-fork-tv .fork-account-settings::before { content: ''; position: absolute; left: -18px; right: 0; top: -24px; height: 24px; background: #111217; }",
+    // 我的 logged in: shown only then, and hiding the page's own parts.
+    'html.is-fork-tv .fork-me-band, html.is-fork-tv .fork-me-row { display: none; }',
+    'html.is-fork-tv .account-page.fork-me > .account-heading, html.is-fork-tv .account-page.fork-me > .account-layout, html.is-fork-tv .account-page.fork-me > .fork-account-settings { display: none !important; }',
+    // The app's message box stays the last thing in the profile, on a line of its own under the name.
+    'html.is-fork-tv .account-page.fork-me .fork-me-user > #account-profile > #account-feedback { display: block !important; flex: 0 0 100%; width: 100%; }',
+    'html.is-fork-tv .account-page.fork-me .fork-me-tile:focus:not(.pointer-focus-muted), html.is-fork-tv .account-page.fork-me .fork-me-tile.is-focused { outline: none; border-color: #fff; background: #26262f; box-shadow: 0 0 0 3px rgba(255,255,255,.25); }',
+    'html.is-fork-tv .account-page.fork-me .fork-me-tile:focus:not(.pointer-focus-muted) > svg, html.is-fork-tv .account-page.fork-me .fork-me-tile.is-focused > svg { color: #fff; }',
     'html.is-fork-tv .fork-account-settings:focus:not(.pointer-focus-muted), html.is-fork-tv .fork-account-settings.is-focused { outline: none; border-color: #fff; background: #484856; box-shadow: 0 0 0 3px rgba(255,255,255,.25); }',
     // 榜单雷达: no sideways scroll on a remote, every column on screen, the head stays.
     'html.is-fork-tv .radar-table { overflow: visible; }',
@@ -959,6 +1362,46 @@ test('the fork stylesheet hides what the owner asked to drop and widens the menu
   const rail = Number(css.match(/\.sidebar \{ flex-basis: (\d+)px;/)[1]);
   assert.equal(css.includes('.main-surface { width: calc(100% - ' + rail + 'px); }'), true);
   assert.equal(960 - rail, 840);
+});
+test('the band and the row fit 我的, with room kept for a message and for 最近同步', () => {
+  const page = railPage(), f = loadFork(page.doc, meIn);
+  const css = page.doc.head.appended[0].textContent;
+  const numbers = (pattern, what) => { const found = css.match(pattern); assert.ok(found, what); return found.slice(1).map(Number); };
+  const [bandHeight, padY, padRight, , padLeft] = numbers(/\.fork-me-band \{ display: flex; align-items: flex-start; min-height: (\d+)px; padding: (\d+)px (\d+)px (\d+)px (\d+)px;/, 'the band');
+  const [user] = numbers(/\.fork-me-user \{ flex: 0 0 (\d+)px;/, 'the account part');
+  const [ruleWidth, ruleSide] = numbers(/\.fork-me-rule \{ flex: none; align-self: center; width: (\d+)px; height: \d+px; margin: 0 (\d+)px;/, 'the rule');
+  const [headLine] = numbers(/\.fork-me-sync-head > h2 \{ margin: 0; font-size: \d+px; line-height: (\d+)px;/, 'the head of 云同步');
+  const [detailHeight, detailGap, detailLine] = numbers(/\.fork-me-sync > #account-sync-detail \{ min-height: (\d+)px; margin: (\d+)px 0 0; font-size: \d+px; line-height: (\d+)px;/, 'the detail under it');
+  const [buttonsGap] = numbers(/\.fork-me-actions \{ display: flex; margin-top: (\d+)px;/, 'the buttons');
+  const [buttonHeight] = numbers(/\.fork-me-actions > \.account-action \{ height: (\d+)px;/, 'a button');
+  const [noteGap, noteLine] = numbers(/\.fork-me-sync > #account-import-detail \{ margin: (\d+)px 0 0; font-size: \d+px; line-height: (\d+)px;/, 'the note under the buttons');
+  const [nameLine] = numbers(/\.fork-me-who > #account-name \{[^}]*line-height: (\d+)px;/, 'the name');
+  const [phoneGap, phoneLine] = numbers(/\.fork-me-who > #account-phone-mask \{[^}]*margin: (\d+)px 0 0;[^}]*line-height: (\d+)px;/, 'the phone number');
+  const [logoutHeight, logoutGap] = numbers(/\.fork-me-who > #account-logout \{[^}]*height: (\d+)px; margin-top: (\d+)px;/, '退出账号');
+  const [messageRoom, messageGap, messageLine] = numbers(/#account-feedback > #account-message \{ min-height: (\d+)px; margin: (\d+)px 0 0; font-size: \d+px; line-height: (\d+)px;/, 'the line kept for messages');
+  const [rowGap] = numbers(/> \.fork-me-row \{ display: flex; margin-top: (\d+)px; \}/, 'the row of entries');
+  const [tileHeight, tileGap] = numbers(/\.fork-me-tile \{[^}]*height: (\d+)px; margin-right: (\d+)px;/, 'an entry');
+  // Inside the band: both parts stand in its height, so that a message, or 最近同步's time, adds nothing below.
+  const room = bandHeight - 2 * padY;
+  const cloud = headLine + detailGap + detailHeight + buttonsGap + buttonHeight + noteGap + noteLine;
+  const account = nameLine + phoneGap + phoneLine + logoutGap + logoutHeight + messageGap + messageLine;
+  assert.ok(cloud <= room, '云同步 in the band: ' + cloud + ' of ' + room);
+  assert.ok(account <= room, 'the account in the band: ' + account + ' of ' + room);
+  assert.ok(account + messageLine <= room, 'the account in the band under a message of two lines: ' + (account + messageLine) + ' of ' + room);
+  assert.ok(detailHeight >= 2 * detailLine, 'two lines under 云同步, for the one that ends with 最近同步\'s time');
+  assert.equal(messageRoom, messageLine, 'a whole line is kept for a message, empty or not');
+  // The page: .page-workspace starts 72px down the screen and keeps 50px below; the account page pads 24px above that.
+  const workspace = appCss.match(/\.page-workspace \{[^}]*top: (\d+)px;[^}]*padding: 12px 34px (\d+)px;/);
+  const accountPage = appCss.match(/\.account-page, \.settings-page \{ padding: ([\d.]+)rem ([\d.]+)rem;/);
+  assert.ok(workspace && accountPage, 'the page\'s own room in app.css');
+  const whole = bandHeight + rowGap + tileHeight + Number(workspace[1]) + Number(accountPage[1]) * 16 + Number(workspace[2]);
+  assert.ok(whole <= 540, 'the band and the row in the screen, without scrolling: ' + whole);
+  // Sideways: after the account part and the rule, 云同步 has at least what the mockup gave its two buttons.
+  const rail = Number(css.match(/\.sidebar \{ flex-basis: (\d+)px;/)[1]);
+  const beside = 960 - rail - 2 * Number(accountPage[2]) * 16 - 2 - padLeft - padRight - user - ruleWidth - 2 * ruleSide;
+  assert.ok(beside >= 124 + 14 + 178, 'room for 立即同步 and 合并登录前记录: ' + beside);
+  // A focused entry is drawn 5px outside itself (a 2px edge and a 3px ring): less than half of the way to its neighbour.
+  assert.ok(tileGap >= 2 * 5, 'the entries keep room for the ring: ' + tileGap);
 });
 test('the row the cursor rests on wears the app\'s selected look, taken from upstream\'s own two rules', () => {
   // Upstream paints the ring over the selected look: its rule for a focused row is the
@@ -1048,6 +1491,7 @@ test('without the export the rail and 我的 are left exactly as index.html has 
   assert.equal(page.bottom.parentNode, page.sidebar);
   assert.equal(page.doc.getElementById('fork-account-settings'), null);
   assert.equal(page.doc.getElementById('icon-fork-avatar'), null);
+  assert.equal(page.doc.querySelector('.fork-me-band'), null);
   assert.equal(page.rows.search.label.textContent, '找剧');
   assert.equal(f.observers.length, 0);
 });

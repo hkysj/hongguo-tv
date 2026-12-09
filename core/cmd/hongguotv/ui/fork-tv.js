@@ -2,7 +2,7 @@
  *
  * Loaded after app.js. It edits none of the app's logic and does nothing at all
  * unless app.js exported window.HongguoTV.fork, the small addition made for this
- * file. Five things live here:
+ * file. Six things live here:
  *  - a few key presses are answered before the app sees them. Keys from the Android
  *    shell reach the page through two doors, up/down through the HongguoTV.remoteKey
  *    bridge and the rest as DOM key events, so both are watched; the back key comes
@@ -13,11 +13,17 @@
  *    before it leaves fullscreen, and switching episodes shows which one;
  *  - the menu rail is laid out the way Tencent Video TV lays it out: 我的 on top
  *    with the app's icon for an avatar, 搜索 and 历史 under it, a rule, then the
- *    channels, 继续观看 last. 设置 no longer has a row of its own; it is a button
- *    in the top corner of 我的. The cursor selects in the rail as it does there: the
+ *    channels, 继续观看 last. 设置 no longer has a row of its own: it is the first
+ *    of the four entries on 我的, or, for nobody logged in, a button in the page's
+ *    top corner. The cursor selects in the rail as it does there: the
  *    row up or down moves it to is opened at once, and only the page beside it waits
  *    for OK. Focus that no key put on a row opens nothing, so the start page is the
  *    one the settings name;
+ *  - 我的, for somebody logged in, is a band with the account and 云同步 side by side
+ *    and a row of four entries under it (设置, 观看历史, 我的收藏, 我的追更), with the
+ *    keys that go between them. For nobody logged in the page is upstream's, and it
+ *    is upstream's again after 退出账号: the app's own elements are moved into the
+ *    band and are put back where they were;
  *  - a stylesheet: posters before search suggestions, no 打赏 / 应用 entries, and
  *    榜单雷达 tables that fit the screen with their head in place while the rows
  *    scroll.
@@ -43,6 +49,9 @@
   // upstream's own 104px rail, so every rule for the wider one is scoped to the
   // expanded mode.
   var RAIL = 'html.is-fork-tv .app-shell:not(.sidebar-icons) ';
+  // 我的 with somebody logged in (the class is the app's own hidden/not-hidden state of
+  // the profile, written onto the page).
+  var ME = 'html.is-fork-tv .account-page.fork-me ';
   var FORK_CSS = [
     '/* Personal fork: posters first on 找剧; the suggestions stay one stop away through the search box. */',
     '.is-fork-tv #search-discovery { display: none !important; }',
@@ -108,16 +117,60 @@
     'html.is-fork-tv .fork-episode-toast { position: fixed; z-index: 60; left: 50%; top: 15%; transform: translateX(-50%); padding: 12px 34px; color: #fff; background: rgba(0,0,0,.62); border-radius: 14px; font-size: 30px; font-weight: 700; letter-spacing: .04em; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .25s; }',
     'html.is-fork-tv .fork-episode-toast.is-shown { opacity: 1; }',
     'html.is-fork-tv .notice { padding: 10px 16px; font-size: 18px; opacity: 1; }',
-    // 设置: a button in the top corner of 我的, looking like the page's own buttons. The
-    // page is taller than a TV screen already, so anything put at the bottom of a card
-    // would start out of sight. It holds its corner while the page scrolls (logged out,
-    // the page is nearly twice the screen). A sticking element stops at the top of the
-    // page's content, below its padding; the strip above the button is painted over in
-    // the page's colour so nothing scrolls past there.
+    // 设置: a button in the top corner of 我的 while nobody is logged in (with somebody
+    // logged in it is the first entry of the row below), looking like the page's own
+    // buttons. Logged out the page is taller than a TV screen, so anything put at the
+    // bottom of a card would start out of sight. The button holds its corner while the
+    // page scrolls (logged out, the page is nearly twice the screen). A sticking element
+    // stops at the top of the page's content, below its padding; the strip above the
+    // button is painted over in the page's colour so nothing scrolls past there.
     '/* Personal fork: 设置 is reached from 我的. */',
     'html.is-fork-tv .fork-account-settings { position: sticky; top: 0; float: right; margin: 0 0 0 18px; padding: .9rem 1.3rem; font: inherit; font-size: 1.15rem; line-height: 1.6; color: #fff; border: 2px solid transparent; border-radius: .6rem; background: #333340; cursor: pointer; }',
     'html.is-fork-tv .fork-account-settings::before { content: \'\'; position: absolute; left: -18px; right: 0; top: -24px; height: 24px; background: #111217; }',
-    'html.is-fork-tv .fork-account-settings:focus:not(.pointer-focus-muted), html.is-fork-tv .fork-account-settings.is-focused { outline: none; border-color: #fff; background: #484856; box-shadow: 0 0 0 3px rgba(255,255,255,.25); }'
+    'html.is-fork-tv .fork-account-settings:focus:not(.pointer-focus-muted), html.is-fork-tv .fork-account-settings.is-focused { outline: none; border-color: #fff; background: #484856; box-shadow: 0 0 0 3px rgba(255,255,255,.25); }',
+    // 我的, logged in: the account and 云同步 side by side in one band, and a row of four
+    // entries under it, 设置 first — the layout the owner picked from two mockups made
+    // after Tencent Video TV's page. The page's heading, its two cards and the corner
+    // button are hidden (fork-tv.js moves the cards' elements into the band; it finds
+    // them by id, as the app does). Both blocks of the band are given their room from
+    // the start — under the account a message of two lines, under 云同步 two lines for
+    // its detail, which is as long as 最近同步's time — so that nothing below the band
+    // moves when a message comes or the first sync is through.
+    '/* Personal fork: 我的, logged in, is a band and a row of entries. None of it shows otherwise. */',
+    'html.is-fork-tv .fork-me-band, html.is-fork-tv .fork-me-row { display: none; }',
+    ME + '> .account-heading, ' + ME + '> .account-layout, ' + ME + '> .fork-account-settings { display: none !important; }',
+    // Both parts start at the same height, so that 云同步 stands on the line of the name.
+    ME + '> .fork-me-band { display: flex; align-items: flex-start; min-height: 192px; padding: 14px 28px 14px 30px; border: 1px solid #30303a; border-radius: 16px; background: #181820; color: #f7f7fb; }',
+    ME + '.fork-me-user { flex: 0 0 280px; width: 280px; min-width: 0; }',
+    ME + '.fork-me-user > #account-profile { display: flex; flex-wrap: wrap; align-items: center; }',
+    ME + '.fork-me-user .account-avatar { flex: none; display: flex; align-items: center; justify-content: center; width: 76px; height: 76px; margin-right: 24px; border-radius: 50%; background: #272832; }',
+    ME + '.fork-me-user .account-avatar svg { width: 42px; height: 42px; margin: 0; color: #f7f7fb; }',
+    ME + '.fork-me-who { flex: 1 1 0; min-width: 0; }',
+    ME + '.fork-me-who > #account-name { max-width: 100%; margin: 0; overflow: hidden; font-size: 27px; line-height: 34px; font-weight: 700; color: #f7f7fb; white-space: nowrap; text-overflow: ellipsis; }',
+    ME + '.fork-me-who > #account-phone-mask { max-width: 100%; margin: 6px 0 0; overflow: hidden; font-size: 17px; line-height: 22px; color: #a9a9b5; white-space: nowrap; text-overflow: ellipsis; }',
+    ME + '.fork-me-who > #account-logout { align-self: flex-start; height: 44px; margin-top: 10px; padding: 0 20px; font-size: 17px; }',
+    // The app puts its messages (正在连接红果…, 已合并…) into the profile: on lines of their own there, kept even while it is empty.
+    ME + '.fork-me-user > #account-profile > #account-feedback { display: block !important; flex: 0 0 100%; width: 100%; }',
+    ME + '#account-feedback > #account-message { min-height: 22px; margin: 4px 0 0; font-size: 15px; line-height: 22px; }',
+    ME + '.fork-me-rule { flex: none; align-self: center; width: 1px; height: 120px; margin: 0 28px; background: #30303a; }',
+    ME + '.fork-me-sync { flex: 1 1 0; min-width: 0; }',
+    ME + '.fork-me-sync-head { display: flex; align-items: center; white-space: nowrap; }',
+    ME + '.fork-me-sync-icon { flex: none; width: 28px; height: 28px; margin-right: 12px; color: #a9a9b5; }',
+    ME + '.fork-me-sync-head > h2 { margin: 0; font-size: 23px; line-height: 30px; font-weight: 700; color: #f7f7fb; }',
+    ME + '.fork-me-sync-head > #account-sync-state { margin: 0 0 0 16px; font-size: 18px; line-height: 30px; color: #a9a9b5 !important; }',
+    ME + '.fork-me-sync > #account-sync-detail { min-height: 40px; margin: 2px 0 0; font-size: 15px; line-height: 20px; color: #a9a9b5; }',
+    ME + '.fork-me-actions { display: flex; margin-top: 12px; white-space: nowrap; }',
+    ME + '.fork-me-actions > .account-action { height: 52px; padding: 0 24px; border-radius: 10px; font-size: 18px; }',
+    ME + '.fork-me-actions > .account-action + .account-action { margin-left: 14px; }',
+    ME + '.fork-me-sync > #account-import-detail { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: #a9a9b5; }',
+    // The entries look like the app's own cards: its colours, its 3px ring outside a white edge, its line icons.
+    ME + '> .fork-me-row { display: flex; margin-top: 24px; }',
+    ME + '.fork-me-tile { display: flex; flex: 1 1 0; align-items: center; min-width: 0; height: 86px; margin-right: 16px; padding: 0 20px; color: #f7f7fb; border: 2px solid transparent; border-radius: 12px; background: #181820; text-align: left; }',
+    ME + '.fork-me-tile:last-child { margin-right: 0; }',
+    ME + '.fork-me-tile > svg { flex: none; width: 28px; height: 28px; margin-right: 14px; color: #a9a9b5; }',
+    ME + '.fork-me-tile > .fork-me-tile-label { overflow: hidden; font-size: 20px; line-height: 26px; white-space: nowrap; text-overflow: ellipsis; }',
+    ME + '.fork-me-tile:focus:not(.pointer-focus-muted), ' + ME + '.fork-me-tile.is-focused { outline: none; border-color: #fff; background: #26262f; box-shadow: 0 0 0 3px rgba(255,255,255,.25); }',
+    ME + '.fork-me-tile:focus:not(.pointer-focus-muted) > svg, ' + ME + '.fork-me-tile.is-focused > svg { color: #fff; }'
   ].join('\n');
 
   function shown(element) {
@@ -332,15 +385,15 @@
     }
   }
 
-  // 我的: 设置 is a button in the page's top corner. It is reached from the top of
-  // the cloud-sync card (up or right from 立即同步 / 合并登录前记录) and, when nobody is
-  // logged in and that card has nothing to take focus, from the right end of a row in
-  // the account card. The app moves by hand between those two cards (app.js, the
-  // "accountInputs" and "accountActions" zones); the row test here is its moveGrid's.
-  // The button deliberately has none of the app's own classes: entering 我的, the app
-  // focuses the page's first .account-action, and while an account request runs it
-  // disables every one of them; neither is for this button. Its look is copied in the
-  // stylesheet, and its keys are answered below.
+  // 我的: 设置 is a button in the page's top corner. That is the page as it is while
+  // nobody is logged in, and the page upstream has whenever the band below cannot be
+  // built. The button is reached from the right end of a row in the account card and,
+  // where the cloud-sync buttons can be reached, from up or right of them. The app moves
+  // by hand between its two cards (app.js, the "accountInputs" and "accountActions"
+  // zones); the row test here is its moveGrid's. The button deliberately has none of the
+  // app's own classes: entering 我的, the app focuses the page's first .account-action,
+  // and while an account request runs it disables every one of them; neither is for this
+  // button. Its look is copied in the stylesheet, and its keys are answered below.
   var ACCOUNT_ROWS = '#account-login-methods .account-action, #account-qr-panel .account-action, #account-login-form .account-input, #account-login-form .account-action, #account-mfa .account-action, #account-profile .account-action';
   var settingsButton = null, settingsFrom = null, settingsBy = '';
   var accountPage = document.getElementById('account-page');
@@ -358,10 +411,247 @@
     // First in the page, where the stylesheet floats it into the top right corner.
     accountPage.insertBefore(settingsButton, accountPage.firstChild);
   }
+
+  // 我的 with somebody logged in: the account and 云同步 in one band and, under it, a
+  // row of four entries, 设置 first — the layout the owner picked from two mockups made
+  // after Tencent Video TV's page.
+  //
+  // The band holds the app's own elements, moved and not copied: the app looks every one
+  // of them up by id (renderAccount, its key rules, its click handlers), so 退出账号,
+  // 立即同步 and 合并登录前记录 go on working. Where each one came from is kept, and all
+  // are put back when the profile is hidden again, so after 退出账号 the page is
+  // upstream's, exactly.
+  var accountProfile = document.getElementById('account-profile');
+  var meLogout = document.getElementById('account-logout');
+  var meSync = document.getElementById('account-sync');
+  var meImport = document.getElementById('account-import-history');
+  // 设置 first, as the owner asked; then the three pages that hold what somebody has
+  // watched. icon is one of the app's own symbols, or null for the gear drawn here.
+  var ME_ENTRIES = [
+    { page: 'settings', key: 'nav.settings', fallback: '设置', word: -1, icon: null },
+    { page: 'history', key: 'nav.history', fallback: '历史', word: 0, icon: 'icon-history' },
+    { page: 'favorites', key: 'nav.favorites', fallback: '收藏', word: 1, icon: 'icon-favorite' },
+    { page: 'follows', key: 'nav.follow', fallback: '追更', word: 2, icon: 'icon-bell' }
+  ];
+  // The names of the mockup in the app's two Chinese languages; elsewhere its own words.
+  var ME_WORDS = { 'zh-CN': ['观看历史', '我的收藏', '我的追更'], 'zh-TW': ['觀看歷史', '我的收藏', '我的追更'] };
+  // The gear of 设置, kept as a path. Six teeth on a ring, every corner rounded alike
+  // (the ring 6 from the centre, the teeth out to 9, corners of .9 in a box of 24): the
+  // line is as thick as those of the three icons beside it, so the four read as one set,
+  // and the teeth are few and tall, so that it is still a gear from across the room.
+  var ME_GEAR = 'M9.6 6.5 Q10.45 6.2 10.32 5.31 L10.19 4.1 Q10.13 3.2 11.02 3.05 A9.00 9.00 0 0 1 12.98 3.05 Q13.87 3.2 13.81 4.1 L13.68 5.31 Q13.55 6.2 14.4 6.5 A6.00 6.00 0 0 1 15.56 7.17 Q16.24 7.76 16.96 7.2 L17.93 6.49 Q18.69 5.98 19.26 6.68 A9.00 9.00 0 0 1 20.24 8.38 Q20.56 9.22 19.74 9.62 L18.64 10.11 Q17.8 10.45 17.96 11.33 A6.00 6.00 0 0 1 17.96 12.67 Q17.8 13.55 18.64 13.89 L19.74 14.38 Q20.56 14.78 20.24 15.62 A9.00 9.00 0 0 1 19.26 17.32 Q18.69 18.02 17.93 17.51 L16.96 16.8 Q16.24 16.24 15.56 16.83 A6.00 6.00 0 0 1 14.4 17.5 Q13.55 17.8 13.68 18.69 L13.81 19.9 Q13.87 20.8 12.98 20.95 A9.00 9.00 0 0 1 11.02 20.95 Q10.13 20.8 10.19 19.9 L10.32 18.69 Q10.45 17.8 9.6 17.5 A6.00 6.00 0 0 1 8.44 16.83 Q7.76 16.24 7.04 16.8 L6.07 17.51 Q5.31 18.02 4.74 17.32 A9.00 9.00 0 0 1 3.76 15.62 Q3.44 14.78 4.26 14.38 L5.36 13.89 Q6.2 13.55 6.04 12.67 A6.00 6.00 0 0 1 6.04 11.33 Q6.2 10.45 5.36 10.11 L4.26 9.62 Q3.44 9.22 3.76 8.38 A9.00 9.00 0 0 1 4.74 6.68 Q5.31 5.98 6.07 6.49 L7.04 7.2 Q7.76 7.76 8.44 7.17 A6.00 6.00 0 0 1 9.6 6.5 Z';
+  var meOn = false, meTiles = [], meLabels = [], meHomes = [];
+  // The entry the cursor was last on (for coming back to the page), where the cursor was
+  // last seen, and whether the cursor is being moved by the fork itself just now.
+  var meLastTile = null, meFocus = null, meMoving = false;
+  function svgNode(tag, attributes) {
+    var node = document.createElementNS(SVG_NS, tag), name;
+    for (name in attributes) node.setAttribute(name, attributes[name]);
+    return node;
+  }
+  // One of the app's own symbols, in the colour of whatever holds it.
+  function appIcon(symbol) {
+    var svg = svgNode('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    var use = svgNode('use', { href: '#' + symbol });
+    use.setAttributeNS(XLINK_NS, 'xlink:href', '#' + symbol);
+    svg.appendChild(use);
+    return svg;
+  }
+  function gearIcon() {
+    var drawing = svgNode('g', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.9, 'stroke-linejoin': 'round' });
+    drawing.appendChild(svgNode('path', { d: ME_GEAR }));
+    drawing.appendChild(svgNode('circle', { cx: 12, cy: 12, r: 2.5 }));
+    var svg = svgNode('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    svg.appendChild(drawing);
+    return svg;
+  }
+  // A cloud with an arrow coming down into it: 云同步.
+  function cloudIcon() {
+    var drawing = svgNode('g', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    drawing.appendChild(svgNode('path', { d: 'M7 17.5 A4.2 4.2 0 0 1 7.6 9.1 A5.4 5.4 0 0 1 17.8 10.2 A3.6 3.6 0 0 1 17.4 17.4' }));
+    drawing.appendChild(svgNode('path', { d: 'M12 11.2 V16.2 M9.6 14.2 L12 16.6 L14.4 14.2' }));
+    var svg = svgNode('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', 'class': 'fork-me-sync-icon' });
+    svg.appendChild(drawing);
+    return svg;
+  }
+  // The band, empty, and the row of entries. Nothing of the app's is touched until the
+  // layout is turned on.
+  function buildMe() {
+    if (!rail || !accountPage || !accountProfile || !meLogout || !meSync || !meImport) return false;
+    ME_ENTRIES.forEach(function (entry) {
+      entry.row = entry.page === 'settings' ? rail.settings : rail.nav.querySelector('.side-item[data-page="' + entry.page + '"]');
+    });
+    // Without every row to open, the page stays as upstream has it.
+    if (ME_ENTRIES.some(function (entry) { return !entry.row; })) return false;
+    function box(className) { var node = document.createElement('div'); node.className = className; return node; }
+    meBand = box('fork-me-band');
+    meUser = box('fork-me-user');
+    meWho = box('fork-me-who');
+    meSyncPart = box('fork-me-sync');
+    meHead = box('fork-me-sync-head');
+    meActions = box('fork-me-actions');
+    meRow = box('fork-me-row');
+    meHead.appendChild(cloudIcon());
+    meSyncPart.appendChild(meHead);
+    meBand.appendChild(meUser);
+    meBand.appendChild(box('fork-me-rule'));
+    meBand.appendChild(meSyncPart);
+    ME_ENTRIES.forEach(function (entry) {
+      // None of the app's own classes here either, for the corner button's reasons.
+      var tile = document.createElement('button'), label = document.createElement('span');
+      tile.type = 'button';
+      tile.className = 'fork-me-tile';
+      tile.setAttribute('data-page', entry.page);
+      tile.setAttribute('data-focus', 'fork-me-' + entry.page);
+      tile.appendChild(entry.icon ? appIcon(entry.icon) : gearIcon());
+      label.className = 'fork-me-tile-label';
+      tile.appendChild(label);
+      // The app's own row is what gets clicked, so the page opens the app's way, focus and all.
+      tile.addEventListener('click', function () {
+        if (entry.page === 'settings') settingsFromAccount = true;
+        entry.row.click();
+      });
+      meRow.appendChild(tile);
+      meTiles.push(tile);
+      meLabels.push(label);
+    });
+    // After the corner button, so that it keeps its corner whichever of the two shows.
+    accountPage.insertBefore(meRow, settingsButton && settingsButton.parentNode === accountPage ? settingsButton.nextSibling : null);
+    accountPage.insertBefore(meBand, meRow);
+    return true;
+  }
+  var meBand = null, meUser = null, meWho = null, meSyncPart = null, meHead = null, meActions = null, meRow = null;
+  function take(node, into) {
+    if (!node) return;
+    meHomes.push({ node: node, parent: node.parentNode, next: node.nextSibling, previous: node.previousElementSibling });
+    into.appendChild(node);
+  }
+  function labelMe() {
+    var i18n = root.HongguoI18n;
+    var words = ME_WORDS[i18n && typeof i18n.locale === 'function' ? String(i18n.locale()) : ''] || [];
+    meTiles.forEach(function (tile, index) {
+      var entry = ME_ENTRIES[index];
+      meLabels[index].textContent = entry.word >= 0 && words[entry.word] ? words[entry.word] : text(entry.key, null, entry.fallback);
+    });
+  }
+  // Turns the layout on and off with the profile. Moving an element blurs it, and with
+  // it anything inside, so the cursor is put back afterwards: on what it was on if that
+  // can still be seen, or, logged in, on the first entry.
+  function moveMe(on) {
+    if (on === meOn) return;
+    meOn = on;
+    accountPage.classList.toggle('fork-me', on);
+    var had = document.activeElement;
+    had = had && had !== document.body && inside(had, accountPage) ? had : null;
+    // On the band or the row, it is out of sight once the layout is off.
+    var onBand = !!had && (inside(had, meBand) || inside(had, meRow)), i, home, parent;
+    if (on) {
+      meHomes = [];
+      take(accountProfile, meUser);
+      // The column the name, the number and 退出账号 stand in: right after the avatar, before
+      // the message box the app keeps at the end of the profile.
+      var avatar = accountProfile.querySelector('.account-avatar');
+      accountProfile.insertBefore(meWho, avatar ? avatar.nextSibling : accountProfile.firstChild);
+      take(document.getElementById('account-name'), meWho);
+      take(document.getElementById('account-phone-mask'), meWho);
+      take(meLogout, meWho);
+      take(document.querySelector('.account-sync-card h2'), meHead);
+      take(document.getElementById('account-sync-state'), meHead);
+      take(document.getElementById('account-sync-detail'), meSyncPart);
+      meSyncPart.appendChild(meActions);
+      take(meSync, meActions);
+      take(meImport, meActions);
+      take(document.getElementById('account-import-detail'), meSyncPart);
+    } else {
+      // The column goes first, empty by the time the rest is back.
+      if (meWho.parentNode) meWho.parentNode.removeChild(meWho);
+      // The last one moved is the first one put back, so each finds its neighbours where it left them.
+      for (i = meHomes.length - 1; i >= 0; i--) {
+        home = meHomes[i];
+        parent = home.parent;
+        if (!parent) continue;
+        if (home.next && home.next.parentNode === parent) parent.insertBefore(home.node, home.next);
+        else if (home.previous && home.previous.parentNode === parent) parent.insertBefore(home.node, home.previous.nextSibling);
+        else parent.appendChild(home.node);
+      }
+      meHomes = [];
+    }
+    var now = document.activeElement, state = api.state(), back = null;
+    if (had && state.mode === 'account' && !state.modal && (!now || now === document.body || !shown(had) || !on && onBand)) {
+      // Still there to be seen: back on it. Gone with the login controls the app has hidden: the first entry.
+      // Gone with the layout: the first of the page's own controls, which is what the app's firstContentFocus picks.
+      back = shown(had) && (on || !onBand) ? had : on ? meTiles[0] : shownIn(ACCOUNT_ROWS)[0];
+      if (back) api.goFocus(back);
+    }
+  }
+  var me = buildMe();
+  if (me) {
+    moveMe(!accountProfile.classList.contains('is-hidden'));
+    // The app shows and hides the profile by its class (renderAccount).
+    onClassChange(accountProfile, function () { moveMe(!accountProfile.classList.contains('is-hidden')); });
+    labelMe();
+    if (root.HongguoI18n && typeof root.HongguoI18n.onChange === 'function') root.HongguoI18n.onChange(function () { setTimeout(labelMe, 0); });
+  }
   function centre(element) { var r = element.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
   function inside(element, ancestor) {
     for (var node = element; node; node = node.parentNode) if (node === ancestor) return true;
     return false;
+  }
+  // The keys of the band and of the row. The app's own rules are for two cards side by
+  // side; here 退出账号 stands over the first entries and 立即同步 / 合并登录前记录 over
+  // the last two. Left from the first entry and up from the band go out to 我的 in the
+  // rail, which is how the app leaves a page for the rail. Down from 退出账号 goes to the
+  // first entry, the start of the row, from the other two to the entry under the button.
+  // Returns true when the key has been dealt with.
+  function meGo(target) {
+    if (!target) return;
+    meMoving = true;
+    try { api.goFocus(target); } finally { meMoving = false; }
+  }
+  // The one of the list that lies most directly over or under the element.
+  function alongside(list, element) {
+    var box = element.getBoundingClientRect(), best = null, most = -Infinity;
+    list.forEach(function (node) {
+      var r = node.getBoundingClientRect(), overlap = Math.min(box.left + box.width, r.left + r.width) - Math.max(box.left, r.left);
+      if (overlap > most) { most = overlap; best = node; }
+    });
+    return best;
+  }
+  function answerMeKey(key, current) {
+    var index = meTiles.indexOf(current), target = null;
+    if (index >= 0) {
+      if (key === 'left') target = meTiles[index - 1] || rail.account;
+      else if (key === 'right') target = meTiles[index + 1] || null;
+      else if (key === 'up') target = alongside([meLogout, meSync, meImport].filter(shown), current);
+      else if (key !== 'down') return false;
+    } else if (current === meLogout || current === meSync || current === meImport) {
+      if (key === 'up') target = rail.account;
+      else if (key === 'down') target = current === meLogout ? meTiles[0] : alongside(meTiles, current);
+      else if (current === meLogout) target = key === 'left' ? rail.account : shown(meSync) ? meSync : shown(meImport) ? meImport : null;
+      else if (current === meSync) target = key === 'left' ? (shown(meLogout) ? meLogout : rail.account) : shown(meImport) ? meImport : null;
+      else target = key === 'left' ? (shown(meSync) ? meSync : shown(meLogout) ? meLogout : rail.account) : null;
+    } else return false;
+    meGo(target);
+    return true;
+  }
+  // The app brings the cursor to 退出账号 whenever it has nowhere better for it: entering
+  // 我的 from the rail, on logging in, and after a request to the account (app.js puts it
+  // there when 立即同步 is through). In this layout the row is where a look starts, so
+  // from the rail the cursor goes on to the entry it left; after a request it stays with
+  // the buttons. What the app does out of a panel, such as the one that asks about
+  // 退出账号, is left as it is. The move waits a turn: the app is still busy with the
+  // focus it has just set, and when up or down opened the page the rail takes its cursor
+  // back in the same breath. It is made only if the cursor is still on 退出账号 then.
+  function landMe(from) {
+    if (meMoving) return;
+    var was = from && from !== document.body ? from : meFocus, next;
+    if (was === meLogout) return;
+    if (was === meSync || was === meImport) next = shown(meSync) ? meSync : shown(meImport) ? meImport : meLastTile || meTiles[0];
+    else if (!was || inside(was, accountPage) || rail && inside(was, rail.nav)) next = meLastTile || meTiles[0];
+    else return;
+    setTimeout(function () {
+      if (meOn && document.activeElement === meLogout && !api.state().modal) api.goFocus(next);
+    }, 0);
   }
   function answerAccountKey(key) {
     if (!settingsButton) return false;
@@ -372,6 +662,8 @@
     if (!current || !inside(current, accountPage)) return false;
     // The numeric keypad and the country list take their own keys.
     if (current && typeof current.className === 'string' && /account-keypad|account-country/.test(current.className)) return false;
+    // The band and the row answer first, and every key on them is answered.
+    if (meOn && answerMeKey(key, current)) return true;
     var column = shownIn('#account-sync, #account-import-history');
     if (current === settingsButton) {
       from = settingsFrom && shown(settingsFrom) ? settingsFrom : null;
@@ -396,13 +688,14 @@
     return true;
   }
   // Back from 设置 returns to 我的 when 我的 is where it was opened; the app would
-  // only put focus on the rail.
+  // only put focus on the rail. The cursor goes to where 设置 is on that page: the first
+  // entry, or the corner button.
   function backFromSettings() {
     var state = api.state();
     if (!settingsButton || !settingsFromAccount || state.mode !== 'settings' || state.modal) return false;
     settingsFromAccount = false;
     rail.account.click();
-    api.goFocus(settingsButton);
+    api.goFocus(meOn ? meTiles[0] : settingsButton);
     return true;
   }
 
@@ -471,6 +764,12 @@
   root.addEventListener('focusin', function (event) {
     var target = event.target;
     if (!target || !target.classList) return;
+    // Where the cursor is on 我的, and where it goes on from 退出账号.
+    if (meOn) {
+      if (target === meLogout) landMe(event.relatedTarget);
+      if (meTiles.indexOf(target) >= 0) meLastTile = target;
+      meFocus = target;
+    }
     // The row the cursor has arrived on in the rail.
     if (target.classList.contains('side-item')) followRow(target);
     if (target.classList.contains('radar-row')) {
