@@ -537,6 +537,19 @@ gh workflow disable signing-bootstrap.yml -R hkysj/hongguo-tv
     截图里「我的」「推荐」两行的选中样式是粉色，没有白边。
   - 预览工具跟着改了：`tvrail` 带 `walk=` 时改成先按三次上（脚本直接聚焦某个导航行已经不切页）；
     `tvme` 几个状态改成点那一行打开。
+  - 云端：推送前查过 workflow 状态（只有 Release APK 是开的，这次推送没有带起任何自动运行）。第一次触发
+    run 48308644573 在“Build release APK”一步失败，是下面“已知坑”里那条偶发（`OutOfMemoryError: Java heap
+    space`，打包时构建机内存不够）；那一次的 Go 和 JavaScript 测试是过的（1131 条全过）。原样再触发一次：
+    run 48309603815，提交 `f813104`（代码在 `8712daf`），13:11:46–13:16:47 UTC，artifact `fork-apk-v0.2.188-f813104`
+    （保留到 2026-12-23）。`fetch_artifact.py --jobs=10` 取回 MPV 包（49,057,711 字节，CRC 通过），
+    `verify_fork_apk.py` **全部通过**（`FAILURES: []`）：签名是本 fork 密钥、不含上游作者证书、大小和版本与云端
+    记录一致；SHA-256 `29420f51…` 与 `SHA256SUMS.txt` 一致。三种 ABI 的 `libhongguotv.so` 里都有 `cursorByKey`、
+    `armCursor`、`.side-item.is-active.is-focused`，旧的捕获式写法已经不在。APK 在 `D:\hkysj-forks\builds\f813104\`。
+  - 2026-12-09 21:22:04（电视时间）安装。这一次对方事先说过“打包安装你直接一条龙下去……这次安装你就别问我了”
+    （对方在看别的视频），所以没有再问，直接 `adb install -r -t`（`Success`）；电视上安装文件的 SHA-256 读回来是
+    `29420f51…`，与校验值一致。安装时电视前台是别的 app；定制版没有被启动，也没有注入任何按键。**电视上的实际
+    效果待对方看**：启动后应当停在设置里选的那一页，光标在那一页的导航行上，那一行是粉色、没有白边。看过之后再把
+    `tv-ergonomics` 并入 `main`。
 
 ## GitHub Actions 的已知坑（都踩过）
 
