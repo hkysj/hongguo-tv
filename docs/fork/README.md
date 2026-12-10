@@ -691,8 +691,11 @@ gh workflow disable signing-bootstrap.yml -R hkysj/hongguo-tv
     （`FAILURES: []`）；SHA-256 `f89b1d66…` 与 `SHA256SUMS.txt` 一致；三种 ABI 的 `libhongguotv.so` 里都有
     `function wordDanmaku()`。APK 在 `D:\hkysj-forks\builds\afe22fb\`。（写这一段时 GitHub 的接口连不上，artifact 的
     到期时间和云端的测试条数没有读到。）
-  - **还没有安装**：构建时对方正在电视上看剧，装之前要问。电视上现在还是第七批（`65c3519`），那一个包的按钮的字每次
-    启动后仍可能写着「弹幕关」；真实状态此刻是开着（保存的设置 `danmaku: true`）。
+  - 2026-12-10 23:07:10（电视时间）安装。对方 23:05 问“都安装好了？可以收工了？”，动手前只读核对过：遥控器已经
+    111 分钟没动，定制版停在一集的第 4 秒、是暂停的。`adb install -r -t` 输出 `Success`；电视上安装文件的 SHA-256 读回来
+    是 `f89b1d66…`，与校验值一致。装完由我把定制版打开（`am start`，`Status: ok`）核对——这正是以前出错的那一时点：
+    启动后 `aria-pressed="true"`、字「弹幕开」、`aria-label`「弹幕已开启」，字和按钮上的翻译记号都没有了，保存的设置
+    `danmaku: true`。没有按任何键。之后按 Aerial 的说明按了一次主页键做它的验收，电视停在 Aerial 的首页。
 
 ## GitHub Actions 的已知坑（都踩过）
 
