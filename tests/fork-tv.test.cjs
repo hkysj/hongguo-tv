@@ -468,7 +468,8 @@ test('the danmaku button says 弹幕开 while danmaku are on, though the app wro
 test('the word follows the button each time the app switches danmaku', () => {
   const page = playbackPage(), word = danmakuWord(page, true), f = loadFork(page.doc, playing);
   const watch = f.watching(page.bar.danmaku);
-  assert.deepEqual(f.did('observe').filter(call => call[1].attributeFilter).map(call => call[1].attributeFilter), [['aria-pressed']], 'and only that: the word written here changes the button too');
+  // Array.from: the options are made inside the script's own realm, where the strict deepEqual of Node's differs.
+  assert.deepEqual(f.did('observe').map(call => Array.from(call[1].attributeFilter || [])), [['aria-pressed']], 'and only that: the word written here changes the button too');
   page.bar.danmaku.setAttribute('aria-pressed', 'false');
   watch.callback();
   assert.equal(word.textContent, '弹幕关');
