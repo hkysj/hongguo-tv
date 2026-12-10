@@ -8,6 +8,7 @@ const app = read('../core/cmd/hongguotv/ui/app.js');
 const html = read('../core/cmd/hongguotv/ui/index.html');
 const announcements = read('../core/cmd/hongguotv/ui/announcements.js');
 const appCss = read('../core/cmd/hongguotv/ui/app.css');
+const i18n = read('../core/cmd/hongguotv/ui/i18n.js');
 const shell = read('../android/app/src/main/java/rocks/aston/hongguotv/MainActivity.java');
 
 // A page with just enough of index.html for fork-tv.js: the playback control bar,
@@ -423,6 +424,76 @@ test('the app\'s own translations name the episode', () => {
   f.context.HongguoI18n = { t: (key, params) => key === 'content.episodeNumber' ? 'Episode ' + params.episode : params.count + ' in all' };
   f.context.HongguoForkEpisodeSwitch(12, 30);
   assert.equal(page.doc.body.appended[0].textContent, 'Episode 12 · 30 in all');
+});
+
+// The danmaku button as index.html has it after a start: the app has written the real
+// state onto it (aria-pressed) and its translation pass has written 「弹幕关」 over the word.
+function danmakuWord(page, on) {
+  const label = element(page.doc, { tagName: 'SPAN', className: 'control-label', parent: element(page.doc, { className: 'control-content', parent: page.bar.danmaku }), attributes: { 'data-i18n': 'ui.danmakuClosed' } });
+  label.textContent = '弹幕关';
+  page.bar.danmaku.setAttribute('aria-pressed', String(on));
+  page.bar.danmaku.setAttribute('data-i18n-aria-label', 'ui.danmakuDisabled');
+  page.bar.danmaku.setAttribute('aria-label', '弹幕已关闭');
+  return label;
+}
+test('the danmaku button is still marked as index.html has it, the app still writes 弹幕关 over marked words, and it still keeps the truth on the button', () => {
+  assert.match(html, /data-action="danmaku"[^>]*data-i18n-aria-label="ui.danmakuDisabled"[^>]*aria-pressed="false"/);
+  assert.ok(html.includes('<span class="control-label" data-i18n="ui.danmakuClosed">弹幕关</span>'));
+  // Every marked word is written again at start and on a change of language.
+  assert.match(i18n, /var nodes = scope\.querySelectorAll\('\[data-i18n\]'\);\s*for \(var i = 0; i < nodes\.length; i \+= 1\) setText\(nodes\[i\], nodes\[i\]\.getAttribute\('data-i18n'\)\);/);
+  assert.match(i18n, /addEventListener\('DOMContentLoaded', function \(\) \{ root\.document\.documentElement\.lang = current; apply\(root\.document\); \}\);/);
+  assert.match(i18n, /current = next;\s*notify\(\);/);
+  // The word is written from the state, aria-pressed with it, and neither mark is ever taken off.
+  const button = app.slice(app.indexOf('  function updateDanmakuButton('), app.indexOf('  function tickDanmaku('));
+  assert.match(button, /button\.setAttribute\('aria-pressed', String\(danmakuEnabled\)\);/);
+  assert.match(button, /button\.querySelector\('\.control-label'\)\.textContent = label;/);
+  assert.ok(!/removeAttribute\('data-i18n/.test(button), 'if the app took the mark off itself, the word here would be a second guess');
+});
+test('the danmaku button says 弹幕开 while danmaku are on, though the app wrote 弹幕关 over the word', () => {
+  const on = playbackPage(), word = danmakuWord(on, true), f = loadFork(on.doc, playing);
+  assert.equal(word.textContent, '弹幕开');
+  assert.equal(word.getAttribute('data-i18n'), null, 'or the next translation pass would write 弹幕关 over it again');
+  assert.equal(on.bar.danmaku.getAttribute('aria-label'), '弹幕已开启');
+  assert.equal(on.bar.danmaku.getAttribute('data-i18n-aria-label'), null);
+  const off = playbackPage(), offWord = danmakuWord(off, false);
+  offWord.textContent = '弹幕开';
+  const g = loadFork(off.doc, playing);
+  assert.equal(offWord.textContent, '弹幕关');
+  assert.equal(off.bar.danmaku.getAttribute('aria-label'), '弹幕已关闭');
+  // The pass at start finds nothing on the button to translate.
+  for (const node of [on.bar.danmaku, word, off.bar.danmaku, offWord]) assert.equal(node.getAttribute('data-i18n'), null);
+  assert.equal(f.watching(on.bar.danmaku).target, on.bar.danmaku);
+  assert.equal(g.watching(off.bar.danmaku).target, off.bar.danmaku);
+});
+test('the word follows the button each time the app switches danmaku', () => {
+  const page = playbackPage(), word = danmakuWord(page, true), f = loadFork(page.doc, playing);
+  const watch = f.watching(page.bar.danmaku);
+  assert.deepEqual(f.did('observe').filter(call => call[1].attributeFilter).map(call => call[1].attributeFilter), [['aria-pressed']], 'and only that: the word written here changes the button too');
+  page.bar.danmaku.setAttribute('aria-pressed', 'false');
+  watch.callback();
+  assert.equal(word.textContent, '弹幕关');
+  assert.equal(page.bar.danmaku.getAttribute('aria-label'), '弹幕已关闭');
+  page.bar.danmaku.setAttribute('aria-pressed', 'true');
+  watch.callback();
+  assert.equal(word.textContent, '弹幕开');
+});
+test('the word is the app\'s own in other languages, and follows a change of language', () => {
+  let locale = 'zh-TW';
+  const say = (key, params, fallback) => key === 'ui.danmakuOpen' ? (locale === 'zh-TW' ? '彈幕開' : '弹幕开')
+    : key === 'ui.danmakuClosed' ? (locale === 'zh-TW' ? '彈幕關' : '弹幕关') : fallback;
+  const page = playbackPage(), changes = [], word = danmakuWord(page, true);
+  const f = loadFork(page.doc, playing, true, { HongguoI18n: { locale: () => locale, t: say, onChange: callback => changes.push(callback) } });
+  assert.equal(word.textContent, '彈幕開');
+  page.bar.danmaku.setAttribute('aria-pressed', 'false');
+  f.watching(page.bar.danmaku).callback();
+  assert.equal(word.textContent, '彈幕關');
+  locale = 'zh-CN';
+  changes.forEach(callback => callback());
+  assert.equal(word.textContent, '弹幕关');
+  // Without the app's translations the word is the Chinese one.
+  const plain = playbackPage(), plainWord = danmakuWord(plain, true);
+  loadFork(plain.doc, playing);
+  assert.equal(plainWord.textContent, '弹幕开');
 });
 
 test('entering 找剧 from the sidebar moves focus from the search box to the first poster', () => {

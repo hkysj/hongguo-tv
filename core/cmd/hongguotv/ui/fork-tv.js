@@ -2,7 +2,7 @@
  *
  * Loaded after app.js. It edits none of the app's logic and does nothing at all
  * unless app.js exported window.HongguoTV.fork, the small addition made for this
- * file. Six things live here:
+ * file. Seven things live here:
  *  - a few key presses are answered before the app sees them. Keys from the Android
  *    shell reach the page through two doors, up/down through the HongguoTV.remoteKey
  *    bridge and the rest as DOM key events, so both are watched; the back key comes
@@ -24,6 +24,8 @@
  *    keys that go between them. For nobody logged in the page is upstream's, and it
  *    is upstream's again after 退出账号: the app's own elements are moved into the
  *    band and are put back where they were;
+ *  - the danmaku button says 「弹幕开」 or 「弹幕关」 as danmaku really are: the app's
+ *    translation pass used to write 「弹幕关」 over the word after every start;
  *  - a stylesheet: posters before search suggestions, no 打赏 / 应用 entries, and
  *    榜单雷达 tables that fit the screen with their head in place while the rows
  *    scroll.
@@ -808,6 +810,32 @@
     }
     pendingSearchEntry = false;
     if (api.state().mode === 'search') api.goFocus(card);
+  }
+
+  // The danmaku button's word follows its real state. app.js writes 「弹幕开」 or 「弹幕关」
+  // from the state (updateDanmakuButton), but the word's element keeps the translation
+  // key of 「弹幕关」 that index.html gives it, and the app's translation pass (i18n.js, at
+  // start and on a change of language) writes 「弹幕关」 over it whatever the state. So
+  // the button read 「弹幕关」 after every start while danmaku were on; the owner took
+  // that for off, pressed it to turn them on and switched them off (2026-12-10). The
+  // key comes off here, so the pass leaves the word alone, and the word follows
+  // aria-pressed, which the app keeps true.
+  function wordDanmaku() {
+    var button = document.querySelector('.playback-buttons [data-action="danmaku"]');
+    if (!button) return;
+    var label = button.querySelector('.control-label');
+    var on = button.getAttribute('aria-pressed') === 'true';
+    button.removeAttribute('data-i18n-aria-label');
+    button.setAttribute('aria-label', text(on ? 'ui.danmakuEnabled' : 'ui.danmakuDisabled', null, on ? '弹幕已开启' : '弹幕已关闭'));
+    if (!label) return;
+    label.removeAttribute('data-i18n');
+    label.textContent = text(on ? 'ui.danmakuOpen' : 'ui.danmakuClosed', null, on ? '弹幕开' : '弹幕关');
+  }
+  var danmakuButton = document.querySelector('.playback-buttons [data-action="danmaku"]');
+  if (danmakuButton) {
+    wordDanmaku();
+    if (typeof MutationObserver === 'function') new MutationObserver(wordDanmaku).observe(danmakuButton, { attributes: true, attributeFilter: ['aria-pressed'] });
+    if (root.HongguoI18n && typeof root.HongguoI18n.onChange === 'function') root.HongguoI18n.onChange(function () { setTimeout(wordDanmaku, 0); });
   }
 
   document.documentElement.classList.add('is-fork-tv');
