@@ -689,8 +689,9 @@ gh workflow disable signing-bootstrap.yml -R hkysj/hongguo-tv
     那一段）。改测试（`Array.from`）后重新推送、重新触发，一次成功：run 48554404300，提交 `afe22fb`，13:16:20–13:21:07 UTC。
     `fetch_artifact.py --jobs=10` 取回 MPV 包（49,079,417 字节，CRC 通过），`verify_fork_apk.py` **全部通过**
     （`FAILURES: []`）；SHA-256 `f89b1d66…` 与 `SHA256SUMS.txt` 一致；三种 ABI 的 `libhongguotv.so` 里都有
-    `function wordDanmaku()`。APK 在 `D:\hkysj-forks\builds\afe22fb\`。（写这一段时 GitHub 的接口连不上，artifact 的
-    到期时间和云端的测试条数没有读到。）
+    `function wordDanmaku()`。APK 在 `D:\hkysj-forks\builds\afe22fb\`，artifact `fork-apk-v0.2.188-afe22fb` 保留到
+    2026-12-24。（构建刚结束时 GitHub 的接口连不上，这些是事后补读的；推送手册那一次 `67cbaca` 因此没能在推送前查
+    workflow 状态，事后补查过：只有 Release APK 是开的，那次推送没有带起任何运行。）
   - 2026-12-10 23:07:10（电视时间）安装。对方 23:05 问“都安装好了？可以收工了？”，动手前只读核对过：遥控器已经
     111 分钟没动，定制版停在一集的第 4 秒、是暂停的。`adb install -r -t` 输出 `Success`；电视上安装文件的 SHA-256 读回来
     是 `f89b1d66…`，与校验值一致。装完由我把定制版打开（`am start`，`Status: ok`）核对——这正是以前出错的那一时点：
